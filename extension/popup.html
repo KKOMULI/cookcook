@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>cookcook</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <main>
+      <h1>오늘의 집중 목표</h1>
+      <label for="goal">목표를 한 문장으로 적어주세요</label>
+      <textarea id="goal" maxlength="300" placeholder="예: 파이썬으로 웹 API 만들기"></textarea>
+      <button id="suggest">키워드 제안 받기</button>
+      <label for="keywords">키워드를 확인하고 필요하면 수정하세요</label>
+      <input id="keywords" placeholder="예: 파이썬, 웹, API">
+      <button id="analyze">현재 페이지 확인</button>
+      <p id="status" role="status" aria-live="polite"></p>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>
