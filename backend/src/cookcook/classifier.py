@@ -1,56 +1,117 @@
+from kiwipiepy import Kiwi
+
+from pathlib import Path
+from gensim.models import KeyedVectors
+
+import numpy as np
 import re
-from urllib.parse import urlsplit, urlunsplit
 
 
-TOKEN_RE = re.compile(r"[가-힣A-Za-z0-9]{2,}")
-STOP_WORDS = {
-    "그리고", "하지만", "위해서", "통해서", "대한", "관련", "하는", "하기", "있는",
-    "에서", "으로", "에게", "부터", "까지", "the", "and", "for", "with", "that",
-    "this", "from", "into", "about", "your", "you", "are",
-}
+#Kiwi 객체 생성
+kiwi = Kiwi()
+
+#문장을 단어들로 추출
+def extractKeywords(goal: str) -> list[str]:
+    tokens = kiwi.tokenize(goal)
+    return list(set(token.form for token in tokens if token.tag in ['NNG', 'NNP', 'SL']))
 
 
-def tokenize(text: str) -> list[str]:
-    return [token.casefold() for token in TOKEN_RE.findall(text) if token.casefold() not in STOP_WORDS]
+#vectors 초기화
+languages = ["ko", "en"]
+base_path = Path(__file__).resolve().parent.parent.parent / "vectors"
+file_paths = dict()
+vectors = dict()
+for lang in languages:
+    file_paths[lang] = base_path / f"wiki.{lang}.align.f16.kv"
+    vectors[lang] = KeyedVectors.load(str(file_paths[lang]), mmap = 'r')
 
 
-def extract_keywords(goal: str, limit: int = 8) -> list[str]:
-    """Return frequent, human-reviewable words as a dependency-free baseline."""
-    counts: dict[str, int] = {}
-    for token in tokenize(goal):
-        counts[token] = counts.get(token, 0) + 1
-    return sorted(counts, key=lambda token: (-counts[token], -len(token), token))[:limit]
+#임시 threshold
+STRONG_THRESHOLD = 0.50
+MODERATE_THRESHOLD = 0.30
+TARGET_STRONG_CNT = 1
+TARGET_MODERATE_CNT = 3
+
+def classifyLabel(keywords: list[str], main_text: str) -> str:
+    #키워드 단어들 벡터
+    keyword_vectors = []
+    for keyword in keywords:
+        word_vector = get_vector(keyword)
+
+        if word_vector is not None:
+            keyword_vectors.append(word_vector)
+
+    #웹의 각 word 점수 : 키워드 중 가장 유사한 키워드와의 유사도만을 사용
+    word_scores = {}
+    for word in extractKeywords(main_text):
+        word_vector = get_vector(word)
+
+        if word_vector is not None:
+            word_scores[word] = -1
+            for keyword_vector in keyword_vectors:
+                word_scores[word] = max(word_scores[word], cosine_similarity(word_vector, keyword_vector))
+
+    #웹 단어들 중 키워드와 유사한 단어 개수
+    strongCnt, moderateCnt = 0, 0
+    for score in word_scores.values():
+        if (score >= STRONG_THRESHOLD):
+            strongCnt += 1
+        if (score >= MODERATE_THRESHOLD):
+            moderateCnt += 1
+
+    if strongCnt >= TARGET_STRONG_CNT:
+        return "related"
+    if moderateCnt >= TARGET_MODERATE_CNT:
+        return "related"
+    return "unrelated"
 
 
-def normalize_url(url: str) -> str:
-    parts = urlsplit(url)
-    return urlunsplit((parts.scheme, parts.netloc, parts.path[:300], "", ""))
-
-
-def classify(goal: str, keywords: list[str], url: str, title: str, headings: list[str], main_text: str) -> dict:
-    """Explainable lexical baseline. Semantic ambiguity deliberately maps to uncertain."""
-    normalized_keywords = list(dict.fromkeys(tokenize(" ".join(keywords))))
-    page_text = " ".join([title, *headings, main_text[:5000]])
-    page_tokens = set(tokenize(page_text))
-    matched = [keyword for keyword in normalized_keywords if keyword in page_tokens]
-    coverage = len(matched) / max(len(normalized_keywords), 1)
-    has_context = len(page_tokens) >= 4
-
-    if not has_context:
-        label, confidence, reason = "uncertain", 0.35, "페이지에서 판단할 텍스트가 충분하지 않습니다."
-    elif coverage >= 0.5 and len(matched) >= 2:
-        label, confidence, reason = "related", min(0.95, 0.65 + coverage * 0.3), "목표 키워드가 페이지 내용에서 여러 개 확인됩니다."
-    elif coverage == 0 and len(normalized_keywords) >= 2:
-        label, confidence, reason = "uncertain", 0.45, "목표 키워드와 직접 겹치지 않아 문맥 판단이 필요합니다."
-    elif coverage > 0:
-        label, confidence, reason = "uncertain", 0.5, "일부 목표 키워드만 확인되어 판단을 보류합니다."
+def get_vector(word: str) -> np.ndarray | None:
+    if re.search(r"[가-힣]", word):
+        lang = "ko"
+    elif re.search(r"[A-Za-z]", word):
+        lang = "en"
     else:
-        label, confidence, reason = "uncertain", 0.4, "키워드만으로 관련성을 확정하기 어렵습니다."
+        return None
 
-    return {
-        "label": label,
-        "confidence": round(confidence, 2),
-        "reason": reason,
-        "matched_keywords": matched,
-        "normalized_url": normalize_url(url),
-    }
+    if word not in vectors[lang]:
+        return None
+
+    return vectors[lang][word]
+
+def normalize(vector: np.ndarray) -> np.ndarray:
+    norm = np.linalg.norm(vector)
+    if norm == 0:
+        return vector
+    return vector / norm
+
+def cosine_similarity(a: np.ndarray, b: np.ndarray) -> float:
+    a_norm = np.linalg.norm(a)
+    b_norm = np.linalg.norm(b)
+
+    if a_norm == 0 or b_norm == 0:
+        return 0.0
+
+    return float(np.dot(a, b) / (a_norm * b_norm))
+
+
+'''
+#mini test
+
+test_cases = [
+    "최근 머신러닝과 AI 기술이 급격하게 발전하고 있습니다.",
+    "computer공학 분야에서 신경망 알고리즘 연구가 활발합니다.",
+    "오늘 점심에는 맛있는 제육볶음을 먹었습니다."
+]
+
+goal_text = "인공지능과 딥러닝 기술"
+keywords = extractKeywords(goal_text)
+print(f"추출된 목표 키워드: {keywords}")
+print("-" * 50)
+
+for case in test_cases:
+    print(f" 본문: {case}")
+    result = classifyLabel(keywords, case)
+    print(f" 분류 결과: {result}")
+    print("-" * 50)
+'''
