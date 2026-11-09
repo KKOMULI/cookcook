@@ -1,10 +1,15 @@
 {
   "manifest_version": 3,
+  "minimum_chrome_version": "108",
   "name": "cookcook (Development)",
-  "version": "0.1.0",
+  "version": "0.4.2",
+  "web_accessible_resources": [{ "resources": ["assets/cooking/*.png", "assets/pasta.png", "assets/tomato.png"], "matches": ["http://*/*", "https://*/*"], "use_dynamic_url": true }],
   "description": "Check whether the current page supports your focus goal.",
-  "permissions": ["activeTab", "scripting"],
+  "permissions": ["activeTab", "scripting", "storage", "alarms", "idle"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
   "host_permissions": ["http://127.0.0.1:8000/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "options_page": "privacy.html",
   "action": {
     "default_title": "cookcook",
     "default_popup": "popup.html"

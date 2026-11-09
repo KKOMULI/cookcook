@@ -1,7 +1,29 @@
 .venv/
+.venv-backend/
 __pycache__/
 *.py[cod]
 *.egg-info/
 .env
 .pytest_cache/
 .ruff_cache/
+.test-deps/
+
+# Local development notes, verification tools and duplicate source artwork.
+/DEVELOPMENT_PLAN.md
+/docs/
+/scripts/
+/backend/tests/
+/backend/README.md
+/assets/
+/animation/
+
+# Local editor, agent and environment files.
+/.codex/
+/.agents/
+/.aws/
+/.vscode/
+/.idea/
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db

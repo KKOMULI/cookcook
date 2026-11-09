@@ -1,22 +1,50 @@
 <!doctype html>
 <html lang="ko">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>cookcook</title>
-    <link rel="stylesheet" href="popup.css">
-  </head>
-  <body>
-    <main>
-      <h1>오늘의 집중 목표</h1>
-      <label for="goal">목표를 한 문장으로 적어주세요</label>
-      <textarea id="goal" maxlength="300" placeholder="예: 파이썬으로 웹 API 만들기"></textarea>
-      <button id="suggest">키워드 제안 받기</button>
-      <label for="keywords">키워드를 확인하고 필요하면 수정하세요</label>
-      <input id="keywords" placeholder="예: 파이썬, 웹, API">
-      <button id="analyze">현재 페이지 확인</button>
-      <p id="status" role="status" aria-live="polite"></p>
-    </main>
-    <script src="popup.js"></script>
-  </body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>cookcook</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main>
+    <header><span class="brand">cookcook</span><h1>오늘의 요리 기록</h1></header>
+    <section id="dashboard" aria-label="오늘의 기록">
+      <p id="dashboard-status" role="status" aria-live="polite"></p>
+      <dl class="totals"><dt id="today-focus-label">오늘 집중</dt><dd id="today-focus"></dd><dt>오늘 딴짓</dt><dd id="today-distracted"></dd><dt id="today-bowls-label">완료한 그릇</dt><dd id="today-bowls"></dd></dl>
+      <p id="migration-notice" class="goal-notice" hidden></p>
+    </section>
+    <section id="completion-panel" hidden aria-label="최근 완료 결과">
+      <h2 id="completion-goal"></h2><p id="completion-date" class="goal-notice"></p>
+      <div id="completion-view"></div><button type="button" id="show-result">페이지에서 결과 보기</button>
+    </section>
+    <form id="goal-form">
+      <label for="goal">오늘의 목표</label>
+      <div class="goal-row">
+        <!-- Allow 40 supplementary Unicode characters; popup.js enforces 40 code points. -->
+        <input id="goal" minlength="3" maxlength="80" required autocomplete="off" aria-describedby="goal-count">
+        <button id="suggest" type="submit" aria-label="목표 제출하고 키워드 제안 받기">🍳</button>
+      </div>
+      <p id="goal-count" class="muted">0 / 40자</p>
+      <p class="goal-notice">목표는 이 기기의 분석 서버로 보내 키워드를 정리해요.</p>
+    </form>
+    <form id="start-form" hidden>
+      <fieldset id="keyword-fields"><legend>키워드 5개를 확인하고 수정해주세요</legend></fieldset>
+      <section class="notice" aria-label="권한과 페이지 데이터 안내">
+        <p>세션 중 권한을 받은 활성 페이지의 본문 일부(최대 5,000자)를 확인한 키워드와 함께 이 기기의 분석 서버로 보냅니다. 페이지 주소·제목·헤딩 항목과 목표는 분류 요청에 보내지 않습니다.</p>
+        <p>입력란·편집기·비밀번호는 제외합니다. 목표와 시간은 이 기기에 저장하며 페이지 원문·방문 기록은 저장하지 않습니다.</p>
+        <label class="consent"><input id="automatic" type="checkbox" checked> 권한을 받은 웹사이트에서 탭 이동 후에도 계속하기</label>
+        <label class="consent"><input id="consent" type="checkbox" required> 현재 페이지 접근과 데이터 사용을 확인했어요</label>
+      </section>
+      <button id="start" type="submit">목표 시작하기</button>
+    </form>
+    <p id="status" role="status" aria-live="polite"></p>
+    <button type="button" id="enable-sites" hidden>웹사이트 자동 실행 허용</button>
+    <button type="button" id="reset">저장한 목표·기록 삭제</button>
+    <a href="privacy.html" target="_blank" rel="noopener">권한·데이터 사용 안내</a>
+  </main>
+  <script src="visuals.js"></script>
+  <script src="completion-ui.js"></script>
+  <script type="module" src="popup.js"></script>
+</body>
 </html>
