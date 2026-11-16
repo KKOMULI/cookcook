@@ -17,7 +17,7 @@
   function create() {
     const element = document.createElement("div"); element.className = "cc-completion";
     element.innerHTML = '<p class="cc-status" role="status" aria-live="polite"></p><div class="cc-scene"><img class="cc-pasta" alt="파스타"><p class="cc-bowls"></p></div><p class="cc-focus"></p><p class="cc-today"></p>';
-    element.querySelector("img").src = globalThis.cookcookVisuals.url("pasta.png");
+    element.querySelector("img").src = globalThis.cookcookVisuals.pastaUrl(0);
     return element;
   }
   function paint(element, result, today = null) {
@@ -25,6 +25,7 @@
     element.dataset.stage = settling ? "settling" : "result";
     element.querySelector(".cc-status").textContent = settling ? "남은 파스타를 정리하고 있어요" : "완성했어요";
     element.querySelector(".cc-scene").hidden = settling;
+    element.querySelector("img").src = globalThis.cookcookVisuals.pastaUrl(Math.max(0, (result.bowls ?? 1) - 1));
     element.querySelector(".cc-bowls").textContent = `× ${result.bowls ?? 0}`;
     element.querySelector(".cc-focus").textContent = `이번 집중 ${format(result.focusMs)}`;
     element.querySelector(".cc-today").hidden = !today;

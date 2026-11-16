@@ -1,10 +1,33 @@
 export const API_BASE = "http://127.0.0.1:8000";
 export const labels = { related: "목표와 관련 있어 보여요", unrelated: "목표와 관련이 낮아 보여요" };
 export function validGoal(value) {
-  return typeof value === "string" && [...value.trim()].length >= 3 && [...value.trim()].length <= 40;
+  return typeof value === "string" && [...value.trim()].length >= 1 && [...value.trim()].length <= 100;
 }
 export function validKeywords(words) {
-  return Array.isArray(words) && words.length === 5 && words.every(word => typeof word === "string" && word.trim().length > 0 && word.length <= 80) && new Set(words.map(word => word.trim().toLocaleLowerCase())).size === 5;
+  return Array.isArray(words) && words.length >= 1 && words.length <= 12
+    && words.every(word => typeof word === "string" && word.trim().length > 0 && [...word.trim()].length <= 40)
+    && new Set(words.map(word => word.trim().toLocaleLowerCase())).size === words.length;
+}
+export function normalizeDomain(value) {
+  if (typeof value !== "string") return "";
+  const raw = value.trim().toLocaleLowerCase();
+  if (!raw) return "";
+  try {
+    const parsed = new URL(raw.includes("://") ? raw : `https://${raw}`);
+    if (!["http:", "https:"].includes(parsed.protocol)) return "";
+    return parsed.hostname.replace(/^www\./, "").replace(/\.$/, "");
+  } catch { return ""; }
+}
+export function validCautionSites(values) {
+  if (!Array.isArray(values) || values.length > 50) return false;
+  const normalized = values.map(normalizeDomain);
+  return normalized.every(Boolean) && new Set(normalized).size === normalized.length;
+}
+export function matchesDomain(url, domains) {
+  try {
+    const host = new URL(url).hostname.toLocaleLowerCase().replace(/^www\./, "");
+    return domains.some(domain => host === domain || host.endsWith(`.${domain}`));
+  } catch { return false; }
 }
 export function supportedUrl(value) {
   try {
