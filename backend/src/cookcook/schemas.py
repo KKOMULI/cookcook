@@ -1,20 +1,15 @@
-from typing import Literal
-
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 
 class GoalKeywordRequest(BaseModel):
-    goal: str = Field(min_length=3, max_length=300)
-
+    goal: str
 
 class GoalKeywordResponse(BaseModel):
     keywords: list[str]
 
-
 class ClassificationRequest(BaseModel):
-    confirmed_keywords: list[str] = Field(min_length=1, max_length=20)
-    main_text: str = Field(max_length=5000)
-
+    confirmed_keywords: list[str]
+    main_text: str
 
 class ClassificationResponse(BaseModel):
-    label: Literal["related", "unrelated"]
+    label: str  #"related"이나 "unrelated"
