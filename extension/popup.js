@@ -45,7 +45,7 @@ function renderState(state) {
     clearTimeout(completionTimer); scheduledAt = nextAt;
     if (nextAt) completionTimer = setTimeout(() => { scheduledAt = 0; command("get").then(renderState).catch(error => { status.textContent = error.message; }); }, Math.max(20, nextAt - Date.now()));
   }
-  document.querySelector("#enable-sites").hidden = !state.running || state.session.automatic;
+  document.querySelector("#enable-sites").hidden = (!state.running && !state.lastResult) || state.sitesGranted === true;
   document.querySelector("#goal-form").hidden = state.running || result?.phase === "settling";
   if (state.running) {
     startForm.hidden = true;
@@ -94,14 +94,12 @@ startForm.addEventListener("submit", async event => {
   if (!validGoal(goal.value) || goal.value.trim() !== suggestedGoal || !validKeywords(words) || !consent.checked) { status.textContent = "목표와 서로 다른 키워드 5개, 데이터 사용 확인이 필요해요."; return; }
   setBusy(true); status.textContent = "페이지에서 요리를 준비하고 있어요…";
   try {
-    if (document.querySelector("#automatic").checked) {
-      const granted = await chrome.permissions.request({ origins: ["http://*/*", "https://*/*"] });
-      if (!granted) throw new Error("자동 실행 권한이 허용되지 않았어요. 체크를 해제하면 현재 탭에서 시작할 수 있어요.");
-    }
+    const granted = await chrome.permissions.request({ origins: ["http://*/*", "https://*/*"] });
+    if (!granted) throw new Error("탭 이동 후에도 표시하려면 웹사이트 접근 권한을 허용해주세요.");
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (tab?.id && !tab.url) throw new Error("페이지 정보에 접근할 수 없어요. 사이트 접근 설정을 확인하고 페이지의 확장 아이콘을 다시 눌러주세요.");
     if (!tab?.id || !supportedUrl(tab.url)) throw new Error("이 페이지에서는 시작할 수 없어요. 일반 웹페이지에서 확장 아이콘을 다시 눌러주세요.");
-    renderState(await command("start", { goal: suggestedGoal, keywords: words, automatic: document.querySelector("#automatic").checked }));
+    renderState(await command("start", { goal: suggestedGoal, keywords: words, automatic: true }));
   } catch (error) { status.textContent = error.message; }
   finally { setBusy(false); }
 });
