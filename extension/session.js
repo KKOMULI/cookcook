@@ -36,6 +36,7 @@ export function freshState(now = Date.now()) {
     lastResult: null,
     migrationNotice: "",
     hidden: false,
+    dismissed: false,
   };
 }
 
@@ -87,13 +88,29 @@ function validResult(result) {
     && result.dropUntil === result.runUntil + CELEBRATE_DURATION;
 }
 
+function normalizeMadeBowls(state) {
+  const normalizeStats = stats => {
+    if (!stats || !Array.isArray(stats.records)) return;
+    let correction = 0;
+    for (const record of stats.records) {
+      const bowls = Math.floor(record.focusMs / FIVE_MINUTES);
+      correction += bowls - record.bowls;
+      record.bowls = bowls;
+    }
+    stats.bowls = Math.max(0, stats.bowls + correction);
+  };
+  normalizeStats(state.day);
+  Object.values(state.archive || {}).forEach(normalizeStats);
+  if (state.lastResult) state.lastResult.bowls = Math.floor(state.lastResult.focusMs / FIVE_MINUTES);
+}
+
 export function validState(state) {
   return !!state && state.version === 4
     && !!state.setup && typeof state.setup.firstUseSeen === "boolean" && validCautionSites(state.setup.cautionSites)
     && validSession(state.session) && validStats(state.day) && validResult(state.lastResult)
     && !!state.archive && !Array.isArray(state.archive) && typeof state.archive === "object"
     && Object.entries(state.archive).every(([date, stats]) => date !== state.day.date && validDate(date) && validStats(stats) && stats.date === date)
-    && typeof state.migrationNotice === "string" && typeof state.hidden === "boolean";
+    && typeof state.migrationNotice === "string" && typeof state.hidden === "boolean" && typeof state.dismissed === "boolean";
 }
 
 function statsFor(state, date) {
@@ -148,13 +165,17 @@ function upgradeSession(source, now) {
 export function migrateState(saved, now = Date.now()) {
   if (saved === undefined) return freshState(now);
   if (saved?.version === 4) {
-    if (!validState(saved)) throw new Error("저장한 기록의 일부가 없거나 손상되어 읽을 수 없어요. 기존 데이터는 보존했어요.");
-    return structuredClone(saved);
+    const current = structuredClone(saved);
+    if (typeof current.dismissed !== "boolean") current.dismissed = false;
+    normalizeMadeBowls(current);
+    if (!validState(current)) throw new Error("저장한 기록의 일부가 없거나 손상되어 읽을 수 없어요. 기존 데이터는 보존했어요.");
+    return current;
   }
   if (!saved || ![2, 3].includes(saved.version)) throw new Error("이전 기록을 읽을 수 없어요. 기존 데이터는 보존했어요.");
   const state = freshState(now);
   state.setup.firstUseSeen = false;
   state.hidden = !!saved.hidden;
+  state.dismissed = false;
   state.session = upgradeSession(saved.session, now);
   const sourceDay = saved.day || {};
   const sourceDate = validDate(sourceDay.date) ? sourceDay.date : dayKey(now);
@@ -281,7 +302,7 @@ export function requestCompletion(state, now = Date.now()) {
   const result = {
     sessionId: session.id, goal: session.goal, date: dayKey(now), endedAt: now, completedAt: now,
     focusMs: session.focusMs, distractedMs: session.distractedMs, breakMs: session.breakMs, unknownMs: session.unknownMs,
-    bowls: session.panCount, runUntil: now + RUN_DURATION, dropUntil: now + RUN_DURATION + CELEBRATE_DURATION,
+    bowls: Math.floor(session.focusMs / FIVE_MINUTES), runUntil: now + RUN_DURATION, dropUntil: now + RUN_DURATION + CELEBRATE_DURATION,
   };
   state.lastResult = result;
   rollDay(state, now);
@@ -302,6 +323,21 @@ export function todaySummary(state, now = Date.now()) {
   const date = dayKey(now);
   const stats = state.day.date === date ? state.day : state.archive[date] || emptyDay(date);
   return { ...stats, hasRecords: stats.focusMs > 0 || stats.distractedMs > 0 || stats.completedSessions > 0 };
+}
+
+export function deleteTodayRecord(state, sessionId, now = Date.now()) {
+  if (typeof sessionId !== "string" || !sessionId) return false;
+  rollDay(state, now);
+  const stats = state.day;
+  const index = stats.records.findIndex(record => record.sessionId === sessionId);
+  if (index < 0) return false;
+  const [record] = stats.records.splice(index, 1);
+  for (const field of ["focusMs", "distractedMs", "breakMs", "unknownMs"]) {
+    stats[field] = Math.max(0, stats[field] - record[field]);
+  }
+  stats.bowls = Math.max(0, stats.bowls - record.bowls);
+  stats.completedSessions = Math.max(0, stats.completedSessions - 1);
+  return true;
 }
 
 export function recover(state) {

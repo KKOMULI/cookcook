@@ -1,7 +1,7 @@
 import { postJson, supportedUrl, matchesDomain } from "./shared.js";
 import {
   STORAGE_KEY, MIGRATION_BACKUP_KEY, freshState, migrateState, running, startSession, setMode, advance,
-  finishLoss, recover, MODES, todaySummary, completionView, requestCompletion, setFirstUseSeen, setCautionSites,
+  finishLoss, recover, MODES, todaySummary, completionView, requestCompletion, deleteTodayRecord, setFirstUseSeen, setCautionSites,
 } from "./session.js";
 
 let state;
@@ -80,7 +80,7 @@ function view(full = false, surface = null) {
   const completion = completionView(state);
   const active = isActiveSurface(surface) && surface?.visible !== false;
   return {
-    running: running(state), hidden: state.hidden, active, wizard: wizardOpen && !running(state),
+    running: running(state), hidden: state.hidden, dismissed: state.dismissed, active, wizard: wizardOpen && !running(state),
     storageIssue, notice, migrationNotice: state.migrationNotice,
     setup: { firstUseSeen: state.setup.firstUseSeen, cautionSites: [...state.setup.cautionSites] },
     dashboard: { ...today, records: today.records.map(record => ({ ...record })) },
@@ -123,7 +123,7 @@ async function inject(tab) {
 async function openOverlay(tab) {
   if (!tab?.id || !supportedUrl(tab.url)) throw new Error("일반 웹페이지에서 열어주세요.");
   const documentId = await inject(tab);
-  state.hidden = false;
+  state.hidden = false; state.dismissed = false;
   if (!running(state) && !state.lastResult) wizardOpen = true;
   await save();
   await chrome.tabs.sendMessage(tab.id, { type: "cookcook:state", state: view(false, { tabId: tab.id, documentId, visible: true }) }, { documentId });
@@ -233,16 +233,26 @@ async function control(message, sender, popup) {
     return view(false, { tabId: sender.tab.id, documentId: sender.documentId, visible: true });
   }
   if (action === "new-task") {
-    invalidate(); state.session = null; wizardOpen = true; state.hidden = false; await save(); await publish();
+    invalidate(); state.session = null; wizardOpen = true; state.hidden = false; state.dismissed = false; await save(); await publish();
     return view(false, { tabId: sender.tab.id, documentId: sender.documentId, visible: true });
+  }
+  if (action === "delete-record") {
+    if (!deleteTodayRecord(state, message.sessionId)) throw new Error("삭제할 기록을 찾을 수 없어요.");
+    await save(); await publish();
+    return view(false, sender.tab && { tabId: sender.tab.id, documentId: sender.documentId, visible: true });
   }
   if (action === "reset" && popup) {
     invalidate(); state = freshState(); storageIssue = ""; notice = ""; wizardOpen = true;
     await save(); await chrome.storage.local.remove(MIGRATION_BACKUP_KEY); await publish(); return view(true);
   }
+  if (action === "close") {
+    state.hidden = false; state.dismissed = true;
+    await save(); await publish();
+    return view(false, sender.tab && { tabId: sender.tab.id, documentId: sender.documentId, visible: true });
+  }
   if (!running(state)) {
     if (["show", "hide"].includes(action)) {
-      state.hidden = action === "hide";
+      state.hidden = action === "hide"; state.dismissed = false;
       await save(); await publish();
       return view(false, sender.tab && { tabId: sender.tab.id, documentId: sender.documentId, visible: true });
     }
@@ -252,8 +262,8 @@ async function control(message, sender, popup) {
   if (action === "end") {
     context?.controller.abort(); checkpoint = null; requestCompletion(state); wizardOpen = false; await commit(); return view(false, { tabId: sender.tab.id, documentId: sender.documentId, visible: true });
   }
-  if (action === "hide") state.hidden = true;
-  else if (action === "show") state.hidden = false;
+  if (action === "hide") { state.hidden = true; state.dismissed = false; }
+  else if (action === "show") { state.hidden = false; state.dismissed = false; }
   else if (action === "break") { context?.controller.abort(); state.session.pause = "break"; setMode(state, "break"); checkpoint = { wall: Date.now(), mono: performance.now() }; }
   else if (action === "resume") { state.session.pause = null; }
   else if (action === "refresh") { await refresh(true); return view(false); }

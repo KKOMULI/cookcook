@@ -1,59 +1,124 @@
 # cookcook
 
-목표와 웹페이지의 관련성을 분석하고 집중 시간과 파스타 점수를 보여주는 Chrome 확장 프로그램입니다.
+집중 시간을 파스타로 보여주고, 주의 사이트에서 보낸 시간을 기록하는 Chrome 확장 프로그램입니다.
 
-## 실행 환경
+## 준비물
 
 - Chrome 108 이상
-- Python 3.13 권장 (Windows의 gensim 배포본 호환 기준)
-- 로컬 FastAPI 서버와 저장소에 포함된 한/영 벡터 모델
+- Docker Desktop
+- 이 저장소
 
-## 백엔드 실행
+Python과 가상환경은 필요하지 않습니다. 백엔드는 Docker 컨테이너에서 실행합니다.
 
-프로젝트 루트에서 Python 3.13 가상환경을 만들고 실행합니다. 이미 `.venv-backend`가 있다면 환경 생성은 생략합니다.
+## 1. 백엔드 실행
+
+Docker Desktop을 실행한 다음, `backend` 폴더가 있는 프로젝트 루트에서 PowerShell을 엽니다.
+
+### 최초 한 번
+
+패키지 다운로드 캐시용 Docker 볼륨을 만듭니다.
 
 ```powershell
-py -3.13 -m venv .venv-backend
-.\.venv-backend\Scripts\python.exe -m pip install -e ./backend
-.\.venv-backend\Scripts\python.exe -m uvicorn cookcook.api:app --host 127.0.0.1 --port 8000
+docker volume create cookcook-pip-cache
 ```
 
-처음에는 Kiwi와 벡터 모델 초기화에 시간이 걸립니다. `Application startup complete`가 나오면 사용할 수 있습니다. 개발 중 자동 재시작이 필요하면 `--reload`를 추가합니다.
+### 서버 시작
 
-## 확장 프로그램 설치
+```powershell
+$backend = Join-Path (Get-Location).Path "backend"
 
-1. `chrome://extensions`에서 개발자 모드를 켭니다.
-2. **압축해제된 확장 프로그램을 로드합니다**에서 `extension` 폴더를 선택합니다.
-3. 일반 웹페이지에서 확장 아이콘을 누르면 오른쪽 아래에 첫 사용 안내가 열립니다.
-4. 목표를 최대 100자로 적고 AI가 제안한 관련 주제를 자유롭게 추가·수정·삭제합니다.
-5. 주의 사이트를 직접 추가하거나 건너뛴 뒤 할 일을 시작합니다.
+docker run --rm -it `
+  --name cookcook-backend `
+  --publish 127.0.0.1:8000:8000 `
+  --mount "type=bind,source=$backend,target=/workspace/backend,readonly" `
+  --mount "type=volume,source=cookcook-pip-cache,target=/root/.cache/pip" `
+  --env PYTHONDONTWRITEBYTECODE=1 `
+  --workdir /workspace/backend `
+  python:3.13 `
+  sh -lc "python -m pip install 'fastapi>=0.115,<1' 'uvicorn[standard]>=0.30,<1' 'kiwipiepy==0.24.0' 'gensim>=4.4,<5' 'numpy>=2,<3' && PYTHONPATH=/workspace/backend/src python -m uvicorn cookcook.api:app --host 0.0.0.0 --port 8000"
+```
 
-확장과 백엔드는 `http://127.0.0.1:8000`으로 연결합니다. 기존 설치를 갱신할 때는 서버를 재시작하고 확장 및 웹페이지를 새로고침합니다.
+처음 실행할 때는 이미지와 패키지를 내려받느라 시간이 걸릴 수 있습니다. 아래 로그가 표시되면 준비가 끝난 것입니다.
 
-## 동작
+```text
+Uvicorn running on http://0.0.0.0:8000
+```
 
-- 일반 화면은 웹페이지 오른쪽 아래에 고정되며 `−`로 접을 수 있습니다.
-- 집중 조리는 준비(0~1:59), 볶기(2:00~4:29), 마무리(4:30~4:59)로 이어지고 누적 5분마다 팬이 완성됩니다.
-- 등록한 주의 사이트는 즉시 딴짓으로 기록하며, 5분마다 보유 팬의 면과 소스가 오른쪽 화면 밖으로 날아갑니다.
-- 딴짓 경고는 5분, 8분, 9분, 이후 매분 중앙에 약 10초 나타납니다. 경고와 팬 손실은 별도 주기입니다.
-- 휴식은 모든 보상·손실·경고를 멈추며, 완료하면 기록을 먼저 고정한 뒤 고양이가 약 5초 동안 화면을 달립니다.
-- 설정에서 주의 사이트와 사용 방법을 다시 열 수 있고, 오늘의 기록에서 완료한 할 일별 시간을 확인할 수 있습니다.
-- 화면 잠금·다른 앱으로 이동·접근 불가 페이지·확인하지 못한 절전/중단 시간은 측정에서 제외합니다.
+새 PowerShell에서 서버 상태를 확인할 수 있습니다.
 
-## API
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/health
+```
 
-| 경로 | 요청 | 응답 |
-| --- | --- | --- |
-| `GET /health` | 없음 | `{"status":"ok"}` |
-| `POST /v1/goals/keywords` | `{"goal":"목표"}` | `{"keywords":["키워드"]}` |
-| `POST /v1/classifications` | `{"confirmed_keywords":["키워드"],"main_text":"본문"}` | `{"label":"related"}` 또는 `{"label":"unrelated"}` |
+응답의 `status`가 `ok`이면 정상입니다. API 문서는 `http://127.0.0.1:8000/docs`에서 볼 수 있습니다.
 
-분류에는 Kiwi 형태소 분석과 한/영 정렬 벡터의 코사인 유사도를 사용합니다. 키워드 제안이 5개보다 적으면 빈칸을 채운 뒤 시작합니다.
+서버를 종료하려면 실행 중인 PowerShell에서 `Ctrl+C`를 누릅니다. 다음 실행부터는 볼륨 생성 없이 **서버 시작 명령만 다시 실행**하면 됩니다.
 
-## 데이터와 권한
+## 2. Chrome 확장 프로그램 설치
 
-분류 서버에는 확정한 키워드와 본문 일부(최대 5,000자)만 보냅니다. 입력란·비밀번호·편집기·숨김 영역·오버레이는 본문 추출에서 제외합니다. 목표는 키워드 제안 요청에 사용하며 URL·제목·별도 헤딩 항목은 분류 요청에 넣지 않습니다.
+1. Chrome에서 `chrome://extensions`를 엽니다.
+2. 오른쪽 위의 **개발자 모드**를 켭니다.
+3. **압축해제된 확장 프로그램을 로드합니다**를 누릅니다.
+4. 이 저장소의 `extension` 폴더를 선택합니다.
+5. 일반 웹페이지를 열고 Chrome 툴바의 cookcook 아이콘을 누릅니다.
 
-목표·시간·점수·날짜별 합계는 Chrome 로컬 저장소에 보관합니다. 페이지 원문과 방문 기록은 저장하지 않으며 외부 AI·계정 동기화는 사용하지 않습니다. 전체 고지는 확장의 **권한·데이터 사용 안내**에서 볼 수 있습니다.
+Chrome 내부 페이지와 Chrome 웹스토어처럼 확장 프로그램 접근이 제한된 페이지에서는 실행되지 않습니다.
 
-Chrome 내부 페이지·웹스토어·사이트 접근이 없는 페이지에는 오버레이를 표시하지 않습니다. 소스 구조는 `extension/`(화면·추적·기록), `backend/src/cookcook/`(API·분류), `backend/vectors/`(필수 모델)로 구성됩니다.
+## 평소 실행 방법
+
+확장 프로그램 설치와 Docker 볼륨 생성은 다시 할 필요가 없습니다.
+
+1. Docker Desktop을 실행합니다.
+2. 프로젝트 루트에서 백엔드 서버 시작 명령을 실행합니다.
+3. Chrome에서 cookcook 아이콘을 누릅니다.
+
+## 코드를 수정한 뒤 확인하기
+
+프런트엔드 코드를 수정했다면 다음 순서로 다시 불러옵니다.
+
+1. `chrome://extensions`에서 cookcook의 새로고침 버튼을 누릅니다.
+2. 테스트할 웹페이지도 새로고침합니다.
+
+백엔드 코드를 수정한 경우에는 실행 중인 서버를 `Ctrl+C`로 종료한 뒤 다시 시작합니다.
+
+## 문제 해결
+
+### Docker 서버에 연결되지 않는 경우
+
+Docker Desktop이 완전히 실행됐는지 확인합니다.
+
+```powershell
+docker version
+```
+
+`Server` 정보가 표시되지 않으면 Docker Engine이 아직 준비되지 않은 상태입니다.
+
+### 8000번 포트를 이미 사용 중인 경우
+
+기존 컨테이너를 확인합니다.
+
+```powershell
+docker ps --filter "name=cookcook-backend"
+```
+
+기존 서버를 다시 시작하려면 다음 명령으로 종료한 뒤 서버 시작 명령을 실행합니다.
+
+```powershell
+docker stop cookcook-backend
+```
+
+### 확장 프로그램에 서버 연결 오류가 표시되는 경우
+
+1. `http://127.0.0.1:8000/health`가 열리는지 확인합니다.
+2. `chrome://extensions`에서 cookcook을 새로고침합니다.
+3. 현재 웹페이지도 새로고침합니다.
+
+## 프로젝트 구성
+
+```text
+cookcook/
+├─ extension/   Chrome 확장 프로그램
+└─ backend/     FastAPI 분류 서버와 벡터 모델
+```
+
+목표와 기록은 Chrome의 `chrome.storage.local`에 저장됩니다. 백엔드는 키워드 추출과 페이지 관련성 분류만 담당하며 기록을 별도 데이터베이스에 저장하지 않습니다.

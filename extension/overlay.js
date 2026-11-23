@@ -11,7 +11,10 @@
   let transitionTimer = null;
   let warningTimer = null;
   let completionTimer = null;
-  const artTimers = new Set();
+  let themeObserver = null;
+  let themeMedia = null;
+  let themeMediaListener = null;
+  const artAnimations = new Set();
   let lastHref = location.href;
   let sending = false;
   let screen = "main";
@@ -37,8 +40,10 @@
 
   function dispose() {
     clearInterval(heartbeatTimer); clearTimeout(transitionTimer); clearTimeout(warningTimer); clearTimeout(completionTimer);
-    for (const timer of artTimers) clearInterval(timer);
-    artTimers.clear();
+    themeObserver?.disconnect();
+    if (themeMedia && themeMediaListener) themeMedia.removeEventListener("change", themeMediaListener);
+    for (const stop of artAnimations) stop();
+    artAnimations.clear();
     document.removeEventListener("visibilitychange", surfaceChanged);
     try { chrome.runtime.onMessage.removeListener(receiveState); } catch { /* invalidated */ }
     host?.remove(); host = null; root = null; state = null;
@@ -53,6 +58,36 @@
     return response.state;
   }
 
+  function parsedColor(value) {
+    const match = String(value || "").match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+))?\s*\)/i);
+    if (!match) return null;
+    return { red: Number(match[1]), green: Number(match[2]), blue: Number(match[3]), alpha: match[4] === undefined ? 1 : Number(match[4]) };
+  }
+
+  function colorLuminance({ red, green, blue, alpha }) {
+    const channel = value => {
+      const normalized = ((value * alpha) + (255 * (1 - alpha))) / 255;
+      return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+    };
+    return (0.2126 * channel(red)) + (0.7152 * channel(green)) + (0.0722 * channel(blue));
+  }
+
+  function pageTheme() {
+    const x = Math.max(0, innerWidth - Math.min(180, innerWidth / 2));
+    const y = Math.max(0, innerHeight - Math.min(180, innerHeight / 2));
+    const candidates = [...(document.elementsFromPoint?.(x, y) || []), document.body, document.documentElement];
+    for (const element of candidates) {
+      if (!element || element === host) continue;
+      const color = parsedColor(getComputedStyle(element).backgroundColor);
+      if (color && color.alpha >= 0.35) return colorLuminance(color) < 0.34 ? "dark" : "light";
+    }
+    return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+
+  function applyPageTheme() {
+    if (host) host.dataset.theme = pageTheme();
+  }
+
   function mount() {
     document.querySelectorAll("[data-cookcook-v3]").forEach(node => node.remove());
     host = document.createElement("div");
@@ -61,50 +96,82 @@
     root = host.attachShadow({ mode: "closed" });
     const style = document.createElement("style");
     style.textContent = `
-      :host{color-scheme:light;--cream:#FFF8E3;--tomato:#C94C2C;--basil:#47784C;--brown:#382D27;--inactive:#8C8980}
+      :host{color-scheme:light;--cream:#FAF8F3;--tomato:#DED1BF;--accent-ink:#6F5E4E;--accent-text:#3B352F;--basil:#E8E0D4;--bar-text:#3B352F;--brown:#3B352F;--border:#BDB5A9;--surface-alt:#F0ECE4;--muted-text:#746E66;--inactive:#80776F;--error:#963A30;--shadow:#5D50431F}
+      :host([data-theme="dark"]){color-scheme:dark;--cream:#232529;--tomato:#E4E5E7;--accent-ink:#E4E5E7;--accent-text:#202226;--basil:#2B2D31;--bar-text:#F6F7F8;--brown:#F1F2F3;--border:#555960;--surface-alt:#2E3035;--muted-text:#AEB2B8;--inactive:#AEB2B8;--error:#FFB4AB;--shadow:#00000055}
       *{box-sizing:border-box}.shell,.launcher,.warning-layer,.runner,.loss-flight{pointer-events:auto}
-      button,input,textarea{font:inherit}button{cursor:pointer}.shell{position:relative;max-height:calc(100dvh - 28px);overflow:auto;color:var(--brown);background:var(--cream);border:3px solid var(--brown);clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);box-shadow:7px 7px 0 #382d2740;font:13px/1.5 system-ui,sans-serif}
-      .bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;background:var(--basil);color:#fff;border-bottom:3px solid var(--brown)}.bar-status{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:900}.bar button{color:#fff;background:transparent;border:0;font-size:18px;min-width:30px}
-      .body{padding:10px 12px 12px}.title{font-size:18px;line-height:1.3;margin:0 0 6px}.copy{margin:4px 0;color:#5d4a40}.muted{color:#756d66;font-size:12px}.error{color:#9f2d1e;font-weight:700;white-space:pre-wrap}.primary,.secondary,.danger{width:100%;min-height:36px;margin-top:7px;border:2px solid var(--brown);padding:6px 9px;font-weight:800;box-shadow:3px 3px 0 #382d2733}.primary{color:#fff;background:var(--tomato)}.secondary{color:var(--brown);background:#fffdf5}.danger{color:#fff;background:var(--brown)}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #2d6e9a;outline-offset:2px}
-      textarea,input{width:100%;border:2px solid var(--brown);background:#fffdf5;color:var(--brown);padding:9px;border-radius:0}.count{text-align:right;margin:3px 0;font-size:11px}.row{display:flex;gap:7px}.row>*{min-width:0}.row button{width:auto;flex:0 0 auto}.chips,.sites,.records{display:grid;gap:7px;margin:10px 0}.chip,.site,.record{display:flex;align-items:center;gap:6px;border:2px solid var(--brown);background:#fffdf5;padding:7px}.chip input{border:0;padding:3px;background:transparent}.chip button,.site button{border:0;background:transparent;color:var(--tomato);font-weight:900}.site span{flex:1;overflow-wrap:anywhere}.record{display:block}.record strong{display:block}.record-meta{font-size:11px;color:#68564c}.actions{display:grid;grid-template-columns:1fr 1fr;gap:7px}.actions button{margin-top:0}.actions .wide{grid-column:1/-1}
-      .pixel-sprite{display:block;background-repeat:no-repeat;background-position:center;background-size:contain;image-rendering:pixelated}.hero{width:116px;height:116px;margin:4px auto}.mini{width:82px;height:82px}.food{width:74px;height:74px}.scene{position:relative;height:122px;margin:0}.scene .cooking-original{position:absolute;width:122px;height:122px;left:50%;bottom:0;transform:translateX(-50%)}
-      .timer{text-align:center;font-size:22px;font-weight:900;font-variant-numeric:tabular-nums;color:var(--tomato);line-height:1.15}.timer.away{color:var(--inactive)}.goal-text{text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.stack{display:flex;justify-content:center;align-items:flex-end;margin:2px 0}.pan{width:54px;height:42px;margin-left:-33px}.pan:first-child{margin-left:0}.pan-total{text-align:center;font-weight:900;color:var(--tomato);margin:5px 0}
-      .launcher{width:100%;border:3px solid var(--brown);background:var(--cream);color:var(--brown);padding:9px 12px;box-shadow:5px 5px 0 #382d2733;display:flex;justify-content:space-between;align-items:center;font:700 13px/1.3 system-ui,sans-serif}.launcher-time{color:var(--tomato);font-variant-numeric:tabular-nums}
-      .warning-layer{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(360px,calc(100vw - 30px));background:var(--cream);border:4px solid var(--brown);padding:16px;text-align:center;box-shadow:8px 8px 0 #382d2740}.warning-layer .hero{margin:-4px auto 2px}.warning-layer strong{display:block;font:900 18px/1.4 system-ui,sans-serif}.warning-layer small{color:var(--inactive)}
+      button,input,textarea{font:inherit}button{cursor:pointer}.shell{position:relative;max-height:calc(100dvh - 28px);overflow:auto;color:var(--brown);background:var(--cream);border:3px solid var(--border);clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);box-shadow:7px 7px 0 var(--shadow);font:13px/1.5 system-ui,sans-serif}
+      .bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;background:var(--basil);color:var(--bar-text);border-bottom:3px solid var(--border)}.bar-status{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:900}.bar-actions{display:flex;align-items:center;gap:1px}.bar button{display:grid;place-items:center;color:var(--bar-text);background:transparent;border:0;font-size:18px;line-height:1;min-width:28px;min-height:28px;padding:0}.bar button:hover{background:color-mix(in srgb,var(--bar-text) 10%,transparent)}.bar-tool{font-size:17px!important}.bar-divider{width:1px;height:18px;margin:0 5px;background:color-mix(in srgb,var(--bar-text) 28%,transparent)}.bar [hidden]{display:none!important}
+      .body{padding:10px 12px 12px}.title{font-size:18px;line-height:1.3;margin:0 0 6px}.copy{margin:4px 0;color:var(--muted-text)}.muted{color:var(--muted-text);font-size:12px}.error{color:var(--error);font-weight:700;white-space:pre-wrap}.primary,.secondary,.danger{width:100%;min-height:36px;margin-top:7px;border:2px solid var(--border);padding:6px 9px;font-weight:800;box-shadow:3px 3px 0 var(--shadow)}.primary,.danger{color:var(--accent-text);background:var(--tomato)}.secondary{color:var(--brown);background:var(--surface-alt)}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #2d6e9a;outline-offset:2px}
+      textarea,input{width:100%;border:2px solid var(--border);background:var(--surface-alt);color:var(--brown);padding:9px;border-radius:0}.count{text-align:right;margin:3px 0;font-size:11px}.row{display:flex;gap:7px}.row>*{min-width:0}.row button{width:auto;flex:0 0 auto}.sites,.records{display:grid;gap:7px;margin:10px 0}.site,.record{display:flex;align-items:center;gap:6px;border:2px solid var(--border);background:var(--surface-alt);padding:7px}.site button{border:0;background:transparent;color:var(--accent-ink);font-weight:900}.site span{flex:1;overflow-wrap:anywhere}.keyword-note{margin:7px 0 2px;overflow-wrap:anywhere}.record{display:block}.record-head{display:flex;align-items:center;gap:8px}.record-head strong{flex:1;min-width:0;overflow-wrap:anywhere}.record-delete{border:0;background:transparent;color:var(--accent-ink);font-weight:800;padding:2px 4px}.actions{display:grid;grid-template-columns:1fr 1fr;gap:7px}.actions button{margin-top:0}.actions .wide{grid-column:1/-1}
+      .pixel-sprite{display:block;background-repeat:no-repeat;background-position:center;background-size:contain;image-rendering:pixelated}.hero{width:116px;height:116px;margin:4px auto}.mini{width:82px;height:82px}.food{width:74px;height:74px}.scene{position:relative;height:122px;margin:0}.scene .cooking-original{position:absolute;z-index:1;width:122px;height:122px;left:50%;bottom:0;transform:translateX(-50%)}.scene-stack{position:absolute;z-index:2;bottom:5px;width:54px;height:112px;pointer-events:none}.scene-stack.right{right:24px}.scene-stack.left{left:24px}.scene-pan{position:absolute;right:0;width:54px;height:42px}
+      .timer{text-align:center;font-size:22px;font-weight:900;font-variant-numeric:tabular-nums;color:var(--accent-ink);line-height:1.15}.timer.away{color:var(--inactive)}.goal-text{text-align:center;white-space:pre-wrap;overflow-wrap:anywhere}.pan-total{text-align:center;font-weight:900;color:var(--accent-ink);margin:5px 0}
+      .launcher{width:100%;border:3px solid var(--border);background:var(--cream);color:var(--brown);padding:9px 12px;box-shadow:5px 5px 0 var(--shadow);display:flex;justify-content:space-between;align-items:center;font:700 13px/1.3 system-ui,sans-serif}.launcher-time{color:var(--accent-ink);font-variant-numeric:tabular-nums}
+      .warning-layer{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(360px,calc(100vw - 30px));background:var(--cream);border:4px solid var(--border);padding:16px;text-align:center;box-shadow:8px 8px 0 var(--shadow)}.warning-layer .hero{margin:-4px auto 2px}.warning-layer strong{display:block;font:900 18px/1.4 system-ui,sans-serif;word-break:keep-all;overflow-wrap:break-word}.warning-layer small{color:var(--inactive)}
       .runner{position:fixed;width:112px;height:112px;left:calc(100vw - 150px);top:calc(100vh - 150px);animation:runPath 5s linear both,bob .28s steps(2,end) infinite}.runner.reduced{animation:none;left:50%;top:50%;transform:translate(-50%,-50%)}
       @keyframes runPath{0%{left:calc(100vw - 150px);top:calc(100vh - 150px)}25%{left:28px;top:55%}50%{left:46%;top:24px}75%{left:calc(100vw - 150px);top:40%}100%{left:calc(100vw - 150px);top:calc(100vh - 150px)}}
       .loss-flight{position:fixed;width:88px;height:88px;background-repeat:no-repeat;background-position:center;background-size:contain;image-rendering:pixelated;animation:noodleMove .8s ease-out forwards;pointer-events:none}.loss-flight.reduced{animation-duration:.01s}@keyframes noodleMove{to{transform:translateX(var(--travel)) translateY(-32px) rotate(25deg)}}
       .celebrate{position:relative;overflow:hidden}.rain-noodle{position:absolute;top:-20px;color:#e0a423;animation:rain 1.2s linear infinite}@keyframes rain{to{transform:translateY(250px) rotate(160deg)}}
-      .summary{display:grid;grid-template-columns:1fr auto;gap:4px;margin:6px 0 8px}.summary dd{margin:0;font-weight:800;font-variant-numeric:tabular-nums}.summary dt{color:#68564c}.screen-reader{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}[hidden]{display:none!important}
+      .summary{display:grid;grid-template-columns:1fr auto;gap:4px;margin:6px 0 8px}.summary dd{margin:0;font-weight:800;font-variant-numeric:tabular-nums}.summary dt{color:var(--muted-text)}.screen-reader{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}[hidden]{display:none!important}
       @media(prefers-reduced-motion:reduce){.runner{animation:none}.rain-noodle{display:none}}
     `;
     const launcher = document.createElement("button"); launcher.className = "launcher"; launcher.type = "button"; launcher.hidden = true;
     launcher.innerHTML = '<span>🍝 <span class="launcher-status">요리 준비 중</span></span><span class="launcher-time"></span>';
     const shell = document.createElement("section"); shell.className = "shell"; shell.setAttribute("aria-label", "cookcook"); shell.hidden = true;
-    shell.innerHTML = '<header class="bar"><span class="bar-status" role="status" aria-live="polite">요리 준비 중</span><button type="button" data-action="hide" aria-label="접기">−</button></header><div class="body"></div>';
+    shell.innerHTML = '<header class="bar"><span class="bar-status" role="status" aria-live="polite">요리 준비 중</span><span class="bar-actions"><button type="button" class="bar-tool" data-header-archive data-local="archive" aria-label="오늘의 기록" title="오늘의 기록">◷</button><button type="button" class="bar-tool" data-header-settings data-local="settings" aria-label="설정" title="설정">⚙</button><span class="bar-divider" data-header-divider aria-hidden="true"></span><button type="button" data-action="hide" aria-label="접기" title="작게 접기">−</button><button type="button" data-action="close" aria-label="화면 닫기" title="화면만 닫기·기록은 계속">×</button></span></header><div class="body"></div>';
     const warning = document.createElement("div"); warning.className = "warning-layer"; warning.hidden = true;
     const effects = document.createElement("div"); effects.className = "effects";
     root.append(style, effects, warning, launcher, shell);
     document.documentElement.append(host);
+    applyPageTheme();
+    themeObserver = new MutationObserver(applyPageTheme);
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
+    if (document.body) themeObserver.observe(document.body, { attributes: true, attributeFilter: ["class", "style"] });
+    themeMedia = matchMedia("(prefers-color-scheme: dark)");
+    themeMediaListener = applyPageTheme;
+    themeMedia.addEventListener("change", themeMediaListener);
     launcher.addEventListener("click", () => void runAction("show"));
     shell.addEventListener("click", handleClick);
     shell.addEventListener("submit", handleSubmit);
     shell.addEventListener("input", handleInput);
+    shell.addEventListener("keydown", protectTextInput);
+    shell.addEventListener("keypress", stopTextInputPropagation);
+    shell.addEventListener("keyup", stopTextInputPropagation);
+    shell.addEventListener("compositionstart", stopTextInputPropagation);
+    shell.addEventListener("compositionupdate", stopTextInputPropagation);
+    shell.addEventListener("compositionend", finishTextComposition);
   }
 
   function sprite(kind, index, className) { return visuals.sprite(kind, index, className).node; }
   function animatedCook(className, start = 0, speed = 90) {
-    const art = visuals.sprite("cook", start, className);
+    const art = visuals.cookingSprite(start, className);
     let frame = Math.max(0, Number(start) || 0) % visuals.cooking.length;
-    const timer = setInterval(() => {
-      if (!art.node.isConnected || !visuals.valid()) {
-        clearInterval(timer); artTimers.delete(timer); return;
+    const interval = Math.max(100, speed);
+    let animationFrame = 0;
+    let lastPaint = 0;
+    let stopped = false;
+    const stop = () => {
+      if (stopped) return;
+      stopped = true;
+      if (animationFrame) cancelAnimationFrame(animationFrame);
+      artAnimations.delete(stop);
+    };
+    const paint = now => {
+      if (stopped || !art.node.isConnected || !visuals.valid()) { stop(); return; }
+      if (!lastPaint) lastPaint = now;
+      if (visuals.reduced()) lastPaint = now;
+      else if (now - lastPaint >= interval) {
+        const elapsedFrames = Math.max(1, Math.floor((now - lastPaint) / interval));
+        frame = (frame + elapsedFrames) % visuals.cooking.length;
+        art.set(frame);
+        lastPaint += elapsedFrames * interval;
       }
-      if (visuals.reduced()) return;
-      frame = (frame + 1) % visuals.cooking.length;
-      art.set(frame);
-    }, Math.max(100, speed));
-    artTimers.add(timer);
+      animationFrame = requestAnimationFrame(paint);
+    };
+    artAnimations.add(stop);
+    void visuals.cookingReady.then(() => {
+      if (stopped || !art.node.isConnected || !visuals.valid()) { stop(); return; }
+      animationFrame = requestAnimationFrame(paint);
+    });
     return art.node;
   }
   function body() { return root.querySelector(".body"); }
@@ -117,7 +184,7 @@
     if (state?.storageIssue) return "기록 확인이 필요해요";
     if (state?.wizard) return {
       welcome: "요리 준비 중", help: "사용 방법", goal: "할 일 정하기",
-      keywords: "관련 주제 확인", sites: "주의 사이트 설정",
+      sites: "주의 사이트 설정",
     }[wizardStep] || "요리 준비 중";
     if (state?.completion) {
       if (screen === "archive") return "오늘의 기록";
@@ -150,19 +217,10 @@
   }
 
   function renderGoal() {
-    setBody(`<h1 class="title">오늘은 무엇을 할까요?</h1><p class="copy">오늘 할 일을 한 문장으로 적어주세요.</p><form data-form="goal"><textarea id="sf-goal" rows="4" maxlength="200" required></textarea><p class="count">0/100</p><p class="error" role="alert"></p><button class="primary" type="submit">관련 주제 보기 →</button></form>`);
+    const current = body().querySelector('[data-view="goal"]');
+    if (current) { updateCount(current.querySelector("textarea")); return; }
+    setBody(`<div data-view="goal"><h1 class="title">오늘은 무엇을 할까요?</h1><p class="copy">오늘 할 일을 한 문장으로 적어주세요.</p><form data-form="goal"><textarea id="sf-goal" rows="4" maxlength="100" autocapitalize="off" required></textarea><p class="count">0/100</p><p class="error" role="alert"></p><button class="primary" type="submit">다음 →</button></form></div>`);
     const input = body().querySelector("textarea"); input.value = draftGoal; updateCount(input); input.focus({ preventScroll: true });
-  }
-
-  function renderKeywords() {
-    setBody('<h1 class="title">이 주제로 준비할게요</h1><p class="copy">수정은 선택이에요. 그대로 시작해도 돼요.</p><div class="chips"></div><div class="row"><input id="sf-keyword" placeholder="관련 주제 추가"><button class="secondary" data-local="add-keyword">추가</button></div><p class="error" role="alert"></p><button class="primary" data-local="keywords-next">다음 →</button><button class="secondary" data-local="goal-back">뒤로</button>');
-    const chips = body().querySelector(".chips");
-    draftKeywords.forEach((word, index) => {
-      const row = document.createElement("label"); row.className = "chip";
-      const input = document.createElement("input"); input.value = word; input.dataset.keyword = String(index); input.maxLength = 80;
-      const remove = document.createElement("button"); remove.type = "button"; remove.dataset.removeKeyword = String(index); remove.textContent = "×"; remove.setAttribute("aria-label", `${word} 삭제`);
-      row.append(input, remove); chips.append(row);
-    });
   }
 
   function normalizeSite(raw) {
@@ -171,7 +229,9 @@
   }
 
   function renderSites(settings = false) {
-    setBody(`<h1 class="title">${settings ? "주방 설정" : "주의할 사이트"}</h1><p class="copy">주방장님이 자주 들르는 곳이 있나요?</p><div class="sites"></div><div class="row"><input id="sf-site" placeholder="youtube.com"><button class="secondary" data-local="add-site">추가</button></div><p class="muted">접속을 막지 않고 딴짓 시간으로 기록해요.</p><p class="error" role="alert"></p>${settings ? '<button class="secondary" data-local="open-help">사용 방법 다시 보기 →</button><button class="primary" data-local="save-settings">저장하기</button><button class="secondary" data-local="back-main">돌아가기</button>' : '<button class="primary" data-local="start">할 일 시작하기 →</button><button class="secondary" data-local="start">건너뛰기</button>'}`);
+    setBody(`<h1 class="title">${settings ? "주방 설정" : "주의할 사이트"}</h1><p class="copy">주방장님이 자주 들르는 곳이 있나요?</p><div class="sites"></div><div class="row"><input id="sf-site" placeholder="youtube.com"><button class="secondary" data-local="add-site">추가</button></div><p class="muted">접속을 막지 않고 딴짓 시간으로 기록해요.</p>${settings ? "" : '<p class="muted keyword-note"></p>'}<p class="error" role="alert"></p>${settings ? '<button class="secondary" data-local="open-help">사용 방법 다시 보기 →</button><button class="primary" data-local="save-settings">저장하기</button><button class="secondary" data-local="back-main">돌아가기</button>' : '<button class="primary" data-local="start"></button>'}`);
+    const keywordNote = body().querySelector(".keyword-note");
+    if (keywordNote) keywordNote.textContent = `추출한 키워드: ${draftKeywords.join(", ")}`;
     const list = body().querySelector(".sites");
     draftSites.forEach((site, index) => {
       const row = document.createElement("div"); row.className = "site";
@@ -180,6 +240,8 @@
       const remove = document.createElement("button"); remove.type = "button"; remove.dataset.removeSite = String(index); remove.textContent = "×"; remove.setAttribute("aria-label", `${site} 삭제`);
       row.append(label, edit, remove); list.append(row);
     });
+    const startButton = body().querySelector('[data-local="start"]');
+    if (startButton) startButton.textContent = draftSites.length ? "할 일 시작하기 →" : "건너뛰고 시작하기 →";
   }
 
   function appendScene(container, mode, phase) {
@@ -190,27 +252,41 @@
     if (!container.querySelector(".cooking-original")) container.append(animatedCook("cooking-original", frame));
   }
 
-  function appendStack(container, count) {
+  function fillStack(container, count, offset) {
     container.replaceChildren();
-    const visible = Math.min(3, Math.max(0, count));
-    container.hidden = visible === 0;
-    for (let i = 0; i < visible; i++) container.append(sprite("pasta", count - visible + i, "pan"));
+    container.hidden = count === 0;
+    const step = count <= 1 ? 0 : Math.min(12, 70 / (count - 1));
+    for (let i = 0; i < count; i++) {
+      const plate = sprite("pasta", offset + i, "scene-pan");
+      plate.style.bottom = `${i * step}px`;
+      plate.style.zIndex = String(i + 1);
+      container.append(plate);
+    }
+  }
+
+  function appendStack(scene, count) {
+    const visible = Math.max(0, count);
+    if (scene.dataset.bowls === String(visible)) return;
+    scene.dataset.bowls = String(visible);
+    const rightCount = visible <= 14 ? Math.min(7, visible) : Math.ceil(visible / 2);
+    const leftCount = visible - rightCount;
+    fillStack(scene.querySelector(".scene-stack.right"), rightCount, 0);
+    fillStack(scene.querySelector(".scene-stack.left"), leftCount, rightCount);
   }
 
   function renderMain() {
     const session = state.session;
     const paused = session.mode === "break" || session.pause === "break";
     const timer = session.mode === "unrelated" ? session.roundMs : session.focusMs;
-    if (!body().querySelector('[data-view="running"]')) setBody(`<div data-view="running"><p class="copy goal-text"></p><div class="scene"></div><div class="timer"></div><div class="stack" aria-hidden="true"></div><p class="pan-total"></p><dl class="summary"><dt>집중</dt><dd data-time="focus"></dd><dt>딴짓</dt><dd data-time="distracted"></dd></dl><p class="error" role="alert"></p><div class="actions"><button class="secondary wide" data-action="break"></button><button class="danger wide" data-local="finish">할 일을 모두 완료했어요!</button><button class="secondary" data-local="archive">오늘의 기록</button><button class="secondary" data-local="settings">설정</button></div></div>`);
+    if (!body().querySelector('[data-view="running"]')) setBody(`<div data-view="running"><p class="copy goal-text"></p><div class="scene"><div class="scene-stack left" aria-hidden="true"></div><div class="scene-stack right" aria-hidden="true"></div></div><div class="timer"></div><dl class="summary"><dt>집중</dt><dd data-time="focus"></dd><dt>딴짓</dt><dd data-time="distracted"></dd></dl><p class="error" role="alert"></p><div class="actions"><button class="secondary" data-action="break"></button><button class="danger" data-local="finish">완료</button></div></div>`);
     body().querySelector(".goal-text").textContent = session.goal;
     appendScene(body().querySelector(".scene"), session.mode, session.cookingPhase);
     const timerNode = body().querySelector(".timer"); timerNode.textContent = duration(timer); timerNode.classList.toggle("away", session.mode === "unrelated");
     body().querySelector('[data-time="focus"]').textContent = duration(session.focusMs);
     body().querySelector('[data-time="distracted"]').textContent = duration(session.distractedMs);
     const breakButton = body().querySelector('[data-action="break"],[data-action="resume"]');
-    breakButton.dataset.action = paused ? "resume" : "break"; breakButton.textContent = paused ? "다시 시작" : "휴식하기";
-    appendStack(body().querySelector(".stack"), session.panCount + (session.pendingLoss ? 1 : 0));
-    body().querySelector(".pan-total").textContent = `만든 스파게티 ${session.panCount}그릇`;
+    breakButton.dataset.action = paused ? "resume" : "break"; breakButton.textContent = paused ? "다시 시작" : "휴식";
+    appendStack(body().querySelector(".scene"), session.panCount + (session.pendingLoss ? 1 : 0));
     setError(state.storageIssue || state.notice);
   }
 
@@ -221,9 +297,11 @@
     if (!dashboard.records.length) list.innerHTML = '<p class="muted">완료한 할 일이 아직 없어요.</p>';
     dashboard.records.slice().reverse().forEach(record => {
       const item = document.createElement("div"); item.className = "record";
+      const head = document.createElement("div"); head.className = "record-head";
       const title = document.createElement("strong"); title.textContent = record.goal;
-      const meta = document.createElement("span"); meta.className = "record-meta"; meta.textContent = `${duration(record.focusMs)} 집중 · ${duration(record.distractedMs)} 딴짓 · ${record.bowls}그릇`;
-      item.append(title, meta); list.append(item);
+      const remove = document.createElement("button"); remove.type = "button"; remove.className = "record-delete";
+      remove.dataset.deleteRecord = record.sessionId; remove.textContent = "삭제"; remove.setAttribute("aria-label", `${record.goal} 기록 삭제`);
+      head.append(title, remove); item.append(head); list.append(item);
     });
   }
 
@@ -236,7 +314,7 @@
       }
       return;
     }
-    setBody(`<h1 class="title">수고하셨어요, 주방장님!</h1><p class="copy result-goal"></p><div class="plate"></div><p class="pan-total">이번에 만든 스파게티 ${result.bowls}그릇</p><dl class="summary"><dt>집중</dt><dd>${duration(result.focusMs)}</dd><dt>딴짓</dt><dd>${duration(result.distractedMs)}</dd></dl><p class="error" role="alert"></p><button class="secondary" data-local="share">친구에게 공유하기</button><button class="secondary" data-local="archive">오늘의 기록</button><button class="primary" data-action="new-task">새 할 일</button>`);
+    setBody(`<h1 class="title">수고하셨어요, 주방장님!</h1><p class="copy result-goal"></p><div class="plate"></div><p class="pan-total">이번에 만든 스파게티 ${result.bowls}그릇</p><dl class="summary"><dt>집중</dt><dd>${duration(result.focusMs)}</dd><dt>딴짓</dt><dd>${duration(result.distractedMs)}</dd></dl><p class="error" role="alert"></p><button class="secondary" data-local="share">친구에게 공유하기</button><button class="primary" data-action="new-task">새 할 일</button>`);
     body().querySelector(".result-goal").textContent = result.goal;
     body().querySelector(".plate").append(sprite("pasta", Math.max(0, result.bowls - 1), "hero"));
   }
@@ -266,7 +344,8 @@
     const loss = state?.session?.pendingLoss;
     if (!loss || loss.id === activeLoss || !state.active) return;
     activeLoss = loss.id;
-    const stack = body()?.querySelector(".stack");
+    const plates = body()?.querySelectorAll(".scene-stack .scene-pan");
+    const stack = plates?.[plates.length - 1] || body()?.querySelector(".scene");
     const rect = stack?.getBoundingClientRect() || { right: innerWidth - 80, top: innerHeight - 150 };
     const effect = document.createElement("span"); effect.className = `loss-flight${visuals.reduced() ? " reduced" : ""}`;
     effect.style.backgroundImage = `url("${visuals.pastaFlight}")`;
@@ -294,7 +373,6 @@
     if (wizardStep === "welcome") renderWelcome();
     else if (wizardStep === "help") renderHelp(true);
     else if (wizardStep === "goal") renderGoal();
-    else if (wizardStep === "keywords") renderKeywords();
     else renderSites(false);
   }
 
@@ -302,11 +380,17 @@
     if (!visuals.valid()) return;
     state = next;
     if (!host?.isConnected) mount();
-    const visible = !!state && state.active && !document.hidden && (state.running || state.completion || state.wizard);
+    applyPageTheme();
+    const visible = !!state && !state.dismissed && state.active && !document.hidden && (state.running || state.completion || state.wizard);
     host.style.setProperty("display", visible ? "block" : "none", "important");
     if (!visible) return;
     const shell = root.querySelector(".shell");
     const launcher = root.querySelector(".launcher");
+    const showArchive = state.running || !!state.completion;
+    const showSettings = state.running;
+    root.querySelector("[data-header-archive]").hidden = !showArchive;
+    root.querySelector("[data-header-settings]").hidden = !showSettings;
+    root.querySelector("[data-header-divider]").hidden = !(showArchive || showSettings);
     const collapsed = state.hidden && (state.running || !!state.completion || state.wizard);
     launcher.hidden = !collapsed;
     shell.hidden = collapsed || state.completion?.phase === "run";
@@ -329,13 +413,43 @@
   }
 
   function updateCount(input) {
-    if ([...input.value].length > 100) input.value = [...input.value].slice(0, 100).join("");
     const node = body().querySelector(".count"); if (node) node.textContent = `${[...input.value].length}/100`;
   }
 
   function handleInput(event) {
     if (event.target.id === "sf-goal") { updateCount(event.target); draftGoal = event.target.value; }
-    if (event.target.dataset.keyword !== undefined) draftKeywords[Number(event.target.dataset.keyword)] = event.target.value;
+  }
+
+  function textField(event) {
+    return event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement ? event.target : null;
+  }
+
+  function stopTextInputPropagation(event) {
+    if (textField(event)) event.stopPropagation();
+  }
+
+  function finishTextComposition(event) {
+    const field = textField(event);
+    if (!field) return;
+    event.stopPropagation();
+    if (field.id === "sf-goal") {
+      draftGoal = field.value;
+      updateCount(field);
+    }
+  }
+
+  function protectTextInput(event) {
+    const field = textField(event);
+    if (!field) return;
+    if (event.isComposing || event.keyCode === 229) { event.stopPropagation(); return; }
+    const blockedSpace = (event.key === " " || event.code === "Space") && event.defaultPrevented
+      && !field.readOnly && !field.disabled;
+    event.stopPropagation();
+    if (!blockedSpace) return;
+    const start = field.selectionStart ?? field.value.length;
+    const end = field.selectionEnd ?? start;
+    field.setRangeText(" ", start, end, "end");
+    field.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: " " }));
   }
 
   async function handleSubmit(event) {
@@ -348,7 +462,7 @@
       const next = await control("suggest", { goal: draftGoal });
       draftKeywords = [...new Set((next.payload?.keywords || []).map(word => String(word).trim()).filter(Boolean))].slice(0, 12);
       if (!draftKeywords.length) draftKeywords = [draftGoal];
-      wizardStep = "keywords"; render(next);
+      wizardStep = "sites"; render(next);
     } catch (error) { setError(error.message); }
   }
 
@@ -359,8 +473,11 @@
       if (action === "new-task") { screen = "main"; wizardStep = "goal"; draftGoal = ""; draftKeywords = []; }
       await runAction(action); return;
     }
-    const removeKeyword = event.target.closest("[data-remove-keyword]")?.dataset.removeKeyword;
-    if (removeKeyword !== undefined) { draftKeywords.splice(Number(removeKeyword), 1); renderKeywords(); return; }
+    const deleteRecordId = event.target.closest("[data-delete-record]")?.dataset.deleteRecord;
+    if (deleteRecordId) {
+      if (confirm("이 기록을 삭제할까요? 오늘의 시간과 그릇 합계에서도 제외됩니다.")) await runAction("delete-record", { sessionId: deleteRecordId });
+      return;
+    }
     const removeSite = event.target.closest("[data-remove-site]")?.dataset.removeSite;
     if (removeSite !== undefined) { draftSites.splice(Number(removeSite), 1); renderSites(screen === "settings"); return; }
     const editSite = event.target.closest("[data-edit-site]")?.dataset.editSite;
@@ -373,16 +490,7 @@
     if (!local) return;
     if (local === "welcome-next") { wizardStep = state.setup.firstUseSeen ? "goal" : "help"; render(state); }
     else if (local === "help-ack") { try { await control("ack-first-use"); wizardStep = "goal"; render(state); } catch (error) { setError(error.message); } }
-    else if (local === "goal-back") { wizardStep = "goal"; render(state); }
-    else if (local === "add-keyword") {
-      const input = body().querySelector("#sf-keyword"); const value = input.value.trim();
-      if (value && draftKeywords.length < 12 && !draftKeywords.some(word => word.toLowerCase() === value.toLowerCase())) draftKeywords.push(value);
-      renderKeywords();
-    } else if (local === "keywords-next") {
-      draftKeywords = [...new Set(draftKeywords.map(word => word.trim()).filter(Boolean))];
-      if (!draftKeywords.length) { setError("관련 주제를 하나 이상 남겨주세요."); return; }
-      wizardStep = "sites"; render(state);
-    } else if (local === "add-site") {
+    else if (local === "add-site") {
       const value = normalizeSite(body().querySelector("#sf-site").value.trim());
       if (!value) { setError("youtube.com처럼 사이트 주소를 입력해주세요."); return; }
       if (!draftSites.includes(value)) draftSites.push(value); renderSites(screen === "settings");
