@@ -618,7 +618,12 @@
     }
     const deleteRecordId = event.target.closest("[data-delete-record]")?.dataset.deleteRecord;
     if (deleteRecordId) {
-      if (confirm("이 기록을 삭제할까요? 오늘의 시간과 그릇 합계에서도 제외됩니다.")) await runAction("delete-record", { sessionId: deleteRecordId });
+      const record = state.dashboard?.records.find(item => item.sessionId === deleteRecordId);
+      const preserveTimes = record?.preserveTimesOnDelete ?? !record?.dailyTimes;
+      const message = preserveTimes
+        ? "이전 기록이라 시간 합계는 남겨둔다냥. 할 일과 파스타 기록만 지울까냥?"
+        : "이 기록과 파스타, 집중·딴짓 시간을 지울까냥?";
+      if (confirm(message)) await runAction("delete-record", { sessionId: deleteRecordId });
       return;
     }
     const removeKeyword = event.target.closest("[data-remove-keyword]")?.dataset.removeKeyword;

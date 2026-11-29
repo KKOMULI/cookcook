@@ -53,6 +53,16 @@ function validDailyTimes(times) {
       && ["focusMs", "distractedMs", "breakMs", "unknownMs"].every(key => nonnegative(values[key])));
 }
 
+// Only subtract time when every recorded interval can be assigned to a date.
+// Legacy records have totals but no trustworthy daily breakdown.
+export function hasCompleteDailyTimes(record) {
+  if (!record || !validDailyTimes(record.dailyTimes)) return false;
+  return ["focusMs", "distractedMs", "breakMs", "unknownMs"].every(field => {
+    const total = Object.values(record.dailyTimes).reduce((sum, values) => sum + values[field], 0);
+    return nonnegative(record[field]) && Math.abs(total - record[field]) <= 0.001;
+  });
+}
+
 function validRecord(record) {
   return !!record && typeof record.sessionId === "string" && validGoal(record.goal)
     && ["completedAt", "focusMs", "distractedMs", "breakMs", "unknownMs"].every(key => nonnegative(record[key]))
@@ -363,14 +373,13 @@ export function deleteTodayRecord(state, sessionId, now = Date.now()) {
   const index = stats.records.findIndex(record => record.sessionId === sessionId);
   if (index < 0) return false;
   const [record] = stats.records.splice(index, 1);
-  if (record.dailyTimes) {
+  if (hasCompleteDailyTimes(record)) {
     for (const [date, values] of Object.entries(record.dailyTimes)) {
       const daily = statsFor(state, date);
       for (const field of ["focusMs", "distractedMs", "breakMs", "unknownMs"]) daily[field] = Math.max(0, daily[field] - values[field]);
     }
-  } else {
-    for (const field of ["focusMs", "distractedMs", "breakMs", "unknownMs"]) stats[field] = Math.max(0, stats[field] - record[field]);
   }
+  // Without a complete ledger, preserve all daily time totals rather than guess.
   stats.bowls = Math.max(0, stats.bowls - record.bowls);
   stats.completedSessions = Math.max(0, stats.completedSessions - 1);
   return true;

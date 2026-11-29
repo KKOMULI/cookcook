@@ -1,7 +1,7 @@
 import { postJson, supportedUrl, matchesDomain } from "./shared.js";
 import {
   STORAGE_KEY, MIGRATION_BACKUP_KEY, freshState, migrateState, running, startSession, setMode, advance,
-  interactWithCat, finishLoss, recover, MODES, todaySummary, completionView, requestCompletion, deleteTodayRecord, setFirstUseSeen, setCautionSites,
+  hasCompleteDailyTimes, interactWithCat, finishLoss, recover, MODES, todaySummary, completionView, requestCompletion, deleteTodayRecord, setFirstUseSeen, setCautionSites,
 } from "./session.js";
 
 let state;
@@ -83,7 +83,7 @@ function view(full = false, surface = null) {
     running: running(state), hidden: state.hidden, dismissed: state.dismissed, active, wizard: wizardOpen && !running(state),
     storageIssue, notice, migrationNotice: state.migrationNotice,
     setup: { firstUseSeen: state.setup.firstUseSeen, cautionSites: [...state.setup.cautionSites], warningBannerEnabled: state.setup.warningBannerEnabled },
-    dashboard: { ...today, records: today.records.map(record => ({ ...record })) },
+    dashboard: { ...today, records: today.records.map(record => ({ ...record, preserveTimesOnDelete: !hasCompleteDailyTimes(record) })) },
     completion: !running(state) ? completion : null,
     lastResult: full ? completion : undefined,
     session: !session ? null : {
