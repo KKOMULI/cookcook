@@ -1,5 +1,5 @@
 * { box-sizing: border-box; }
-body { width: 350px; max-height: 600px; overflow-y: auto; margin: 0; color: #392a24; background: #fffaf3; font: 14px/1.5 system-ui, sans-serif; }
+body { width: 350px; max-height: 600px; overflow-y: auto; margin: 0; color: #392a24; background: #fffaf3; font: 14px/1.5 "CookcookSaeum",system-ui, sans-serif; }
 main { padding: 20px; }
 .brand { color: #99412b; font-weight: 800; letter-spacing: .04em; }
 h1 { margin: 6px 0 20px; font-size: 21px; }
@@ -36,3 +36,5 @@ h2 { font-size: 17px; overflow-wrap: anywhere; }
 #dashboard,#completion-panel{padding:12px;border:1px solid #dfccba;border-radius:12px;margin:12px 0;background:#fffdf8}
 #dashboard-status{margin:0;font-weight:650}#today-focus{color:#a12e25;font-weight:700}#today-distracted{color:#626262}#today-bowls{font-weight:750;color:#963e27}
 #show-result{font-size:12px;width:100%}
+
+body{font-size:19px;font-synthesis:none}

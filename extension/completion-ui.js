@@ -6,7 +6,7 @@
     return `${String(Math.floor(s / 3600)).padStart(2, "0")}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
   };
   const css = `
-    .cc-completion{color:#392a24;font:13px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
+    .cc-completion{color:#392a24;font:19px/1.5 "CookcookSaeum",system-ui,sans-serif;overflow-wrap:anywhere}
     .cc-scene{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px;margin:8px 0}
     .cc-pasta{width:72px;height:72px;object-fit:contain;image-rendering:pixelated}
     .cc-bowls{font-size:24px;color:#963e27;font-weight:750;font-variant-numeric:tabular-nums;margin:0}

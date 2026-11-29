@@ -23,7 +23,8 @@
   const cookingStrip = url("cooking/cook-strip.png");
   const pasta = Array.from({ length: 12 }, (_, index) => url(`pasta/파스타파스타${index + 1}.png`));
   const pastaFlight = url("pasta/파스타 승천.png");
-  const preloaded = [cookingStrip, ...pasta, pastaFlight].map(source => {
+  const preloadSources = globalThis.cookcookDesignAssets ? Object.values(globalThis.cookcookDesignAssets) : [cookingStrip, ...pasta, pastaFlight];
+  const preloaded = preloadSources.map(source => {
     const image = new Image();
     image.src = source;
     return image;

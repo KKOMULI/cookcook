@@ -5,6 +5,7 @@ export const MIGRATION_BACKUP_KEY = "cookcookBeforeV4";
 export const RUN_DURATION = 5000;
 export const CELEBRATE_DURATION = 1500;
 export const FIVE_MINUTES = 300000;
+export const DISTRACTION_GRACE = 60000;
 export const MAX_GAP = 5000;
 export const MODES = {
   checking: "페이지를 조용히 확인하고 있어요", related: "집중 중", unrelated: "딴짓 중",
@@ -29,7 +30,7 @@ function emptyDay(date) {
 export function freshState(now = Date.now()) {
   return {
     version: 4,
-    setup: { firstUseSeen: false, cautionSites: [] },
+    setup: { firstUseSeen: false, cautionSites: [], warningBannerEnabled: true },
     session: null,
     day: emptyDay(dayKey(now)),
     archive: {},
@@ -46,10 +47,16 @@ function validDate(value) {
   return Number.isFinite(time) && dayKey(time) === value;
 }
 
+function validDailyTimes(times) {
+  return !!times && typeof times === "object" && !Array.isArray(times)
+    && Object.entries(times).every(([date, values]) => validDate(date) && !!values
+      && ["focusMs", "distractedMs", "breakMs", "unknownMs"].every(key => nonnegative(values[key])));
+}
+
 function validRecord(record) {
   return !!record && typeof record.sessionId === "string" && validGoal(record.goal)
     && ["completedAt", "focusMs", "distractedMs", "breakMs", "unknownMs"].every(key => nonnegative(record[key]))
-    && integer(record.bowls);
+    && integer(record.bowls) && (record.dailyTimes === undefined || validDailyTimes(record.dailyTimes));
 }
 
 function validStats(stats) {
@@ -77,6 +84,8 @@ function validSession(session) {
     && session.panCount <= session.focusAwards && session.distractedMs >= session.roundMs
     && Array.isArray(session.pendingLosses) && session.pendingLosses.every(validLoss)
     && new Set(session.pendingLosses.map(loss => loss.id)).size === session.pendingLosses.length
+    && (session.distractionPolicy === undefined || (session.distractionPolicy === 2 && ["home", "runaway", "caught"].includes(session.catState)))
+    && (session.dailyTimes === undefined || validDailyTimes(session.dailyTimes))
     && nonnegative(session.warningUntil) && nonnegative(session.nextWarningMs);
 }
 
@@ -106,7 +115,7 @@ function normalizeMadeBowls(state) {
 
 export function validState(state) {
   return !!state && state.version === 4
-    && !!state.setup && typeof state.setup.firstUseSeen === "boolean" && validCautionSites(state.setup.cautionSites)
+    && !!state.setup && typeof state.setup.firstUseSeen === "boolean" && typeof state.setup.warningBannerEnabled === "boolean" && validCautionSites(state.setup.cautionSites)
     && validSession(state.session) && validStats(state.day) && validResult(state.lastResult)
     && !!state.archive && !Array.isArray(state.archive) && typeof state.archive === "object"
     && Object.entries(state.archive).every(([date, stats]) => date !== state.day.date && validDate(date) && validStats(stats) && stats.date === date)
@@ -128,15 +137,32 @@ function rollDay(state, now) {
 }
 
 function warningCountAt(ms) {
-  if (ms < 300000) return 0;
-  if (ms < 480000) return 1;
-  return 2 + Math.floor((ms - 480000) / 60000);
+  return ms < DISTRACTION_GRACE ? 0 : 1 + Math.floor((ms - DISTRACTION_GRACE) / FIVE_MINUTES);
 }
 
 function nextWarningForCount(count) {
-  if (count <= 0) return 300000;
-  if (count === 1) return 480000;
-  return 480000 + (count - 1) * 60000;
+  return DISTRACTION_GRACE + count * FIVE_MINUTES;
+}
+
+function upgradeDistraction(session) {
+  if (!session || session.distractionPolicy === 2) return;
+  session.distractionPolicy = 2;
+  session.catState = session.roundMs >= DISTRACTION_GRACE ? "runaway" : "home";
+  session.warningCount = warningCountAt(session.roundMs);
+  session.nextWarningMs = nextWarningForCount(session.warningCount);
+  session.warningUntil = 0;
+  session.pendingLosses = [];
+  session.panCount = session.focusAwards;
+}
+
+export function interactWithCat(state, action, sessionId, warningCount) {
+  const session = state.session;
+  if (!running(state) || session.id !== sessionId || session.mode !== "unrelated"
+    || session.warningCount !== warningCount) return false;
+  if (action === "catch-cat" && session.catState === "runaway") session.catState = "caught";
+  else if (action === "return-cat" && session.catState === "caught") session.catState = "home";
+  else return false;
+  return true;
 }
 
 function upgradeSession(source, now) {
@@ -167,8 +193,10 @@ export function migrateState(saved, now = Date.now()) {
   if (saved?.version === 4) {
     const current = structuredClone(saved);
     if (typeof current.dismissed !== "boolean") current.dismissed = false;
+    if (typeof current.setup?.warningBannerEnabled !== "boolean") current.setup.warningBannerEnabled = true;
     normalizeMadeBowls(current);
     if (!validState(current)) throw new Error("저장한 기록의 일부가 없거나 손상되어 읽을 수 없어요. 기존 데이터는 보존했어요.");
+    upgradeDistraction(current.session);
     return current;
   }
   if (!saved || ![2, 3].includes(saved.version)) throw new Error("이전 기록을 읽을 수 없어요. 기존 데이터는 보존했어요.");
@@ -201,6 +229,7 @@ export function migrateState(saved, now = Date.now()) {
       runUntil: endedAt + RUN_DURATION, dropUntil: endedAt + RUN_DURATION + CELEBRATE_DURATION,
     };
   }
+  upgradeDistraction(state.session);
   state.migrationNotice = "이전 버전의 확인 가능한 시간과 그릇 수를 보존했어요. 새 사용 안내와 주의 사이트 설정을 한 번 확인해주세요.";
   rollDay(state, now);
   if (!validState(state)) throw new Error("이전 기록 변환을 확인할 수 없어요. 원본을 보존했어요.");
@@ -226,9 +255,9 @@ export function startSession(state, goal, keywords, automaticOrNow, nowOrId, idM
   state.hidden = false;
   state.session = {
     id, goal: goal.trim(), keywords: keywords.map(word => word.trim()), cautionSites: [...state.setup.cautionSites],
-    startedAt: now, endedAt: null, focusMs: 0, roundMs: 0, distractedMs: 0, breakMs: 0, unknownMs: 0,
+    dailyTimes: {}, startedAt: now, endedAt: null, focusMs: 0, roundMs: 0, distractedMs: 0, breakMs: 0, unknownMs: 0,
     panCount: 0, focusAwards: 0, roundLosses: 0, lossSerial: 0, pendingLosses: [],
-    mode: "checking", pause: null, warningCount: 0, warningUntil: 0, nextWarningMs: 300000,
+    mode: "checking", pause: null, warningCount: 0, warningUntil: 0, nextWarningMs: DISTRACTION_GRACE, distractionPolicy: 2, catState: "home",
   };
 }
 
@@ -237,18 +266,26 @@ export function setMode(state, mode) {
   const session = state.session;
   session.mode = mode;
   if (mode !== "unrelated") session.warningUntil = 0;
-  if (["related", "unknown", "break"].includes(mode)) {
-    session.roundMs = 0; session.roundLosses = 0; session.warningCount = 0; session.nextWarningMs = 300000;
+  if (["related"].includes(mode)) {
+    session.roundMs = 0; session.roundLosses = 0; session.warningCount = 0; session.nextWarningMs = DISTRACTION_GRACE; session.catState = "home";
   }
 }
 
 function addDailyInterval(state, field, from, to, elapsed) {
-  if (dayKey(from) === dayKey(to) || to === from) { statsFor(state, dayKey(to))[field] += elapsed; return; }
+  const add = (date, ms) => {
+    statsFor(state, date)[field] += ms;
+    const ledger = state.session?.dailyTimes;
+    if (ledger) {
+      ledger[date] ||= {focusMs: 0, distractedMs: 0, breakMs: 0, unknownMs: 0};
+      ledger[date][field] += ms;
+    }
+  };
+  if (dayKey(from) === dayKey(to) || to === from) { add(dayKey(to), elapsed); return; }
   const end = new Date(to);
   const midnight = new Date(end.getFullYear(), end.getMonth(), end.getDate()).getTime();
   const todayMs = elapsed * Math.max(0, Math.min(to - from, to - midnight)) / (to - from);
-  statsFor(state, dayKey(from))[field] += elapsed - todayMs;
-  statsFor(state, dayKey(to))[field] += todayMs;
+  add(dayKey(from), elapsed - todayMs);
+  add(dayKey(to), todayMs);
 }
 
 export function advance(state, from, to, monotonicElapsed) {
@@ -270,18 +307,11 @@ export function advance(state, from, to, monotonicElapsed) {
     session.focusAwards = awards;
   } else if (session.mode === "unrelated") {
     session.roundMs += elapsed;
-    const losses = Math.floor(session.roundMs / FIVE_MINUTES);
-    for (let number = session.roundLosses + 1; number <= losses; number++) {
-      if (session.panCount > 0) {
-        const fromCount = session.panCount;
-        session.panCount--;
-        session.pendingLosses.push({ id: `${session.id}:away:${number}:${++session.lossSerial}`, fromCount, toCount: session.panCount, createdAt: to });
-      }
-    }
-    session.roundLosses = losses;
     while (session.roundMs >= session.nextWarningMs) {
       session.warningCount++;
-      session.warningUntil = to + 10000;
+      if (session.warningCount === 1) session.catState = "runaway";
+      else if (state.setup.warningBannerEnabled) session.catState = "caught";
+      session.warningUntil = 0;
       session.nextWarningMs = nextWarningForCount(session.warningCount);
     }
   }
@@ -304,6 +334,7 @@ export function requestCompletion(state, now = Date.now()) {
     focusMs: session.focusMs, distractedMs: session.distractedMs, breakMs: session.breakMs, unknownMs: session.unknownMs,
     bowls: Math.floor(session.focusMs / FIVE_MINUTES), runUntil: now + RUN_DURATION, dropUntil: now + RUN_DURATION + CELEBRATE_DURATION,
   };
+  if (session.dailyTimes) result.dailyTimes = structuredClone(session.dailyTimes);
   state.lastResult = result;
   rollDay(state, now);
   const stats = statsFor(state, result.date);
@@ -332,8 +363,13 @@ export function deleteTodayRecord(state, sessionId, now = Date.now()) {
   const index = stats.records.findIndex(record => record.sessionId === sessionId);
   if (index < 0) return false;
   const [record] = stats.records.splice(index, 1);
-  for (const field of ["focusMs", "distractedMs", "breakMs", "unknownMs"]) {
-    stats[field] = Math.max(0, stats[field] - record[field]);
+  if (record.dailyTimes) {
+    for (const [date, values] of Object.entries(record.dailyTimes)) {
+      const daily = statsFor(state, date);
+      for (const field of ["focusMs", "distractedMs", "breakMs", "unknownMs"]) daily[field] = Math.max(0, daily[field] - values[field]);
+    }
+  } else {
+    for (const field of ["focusMs", "distractedMs", "breakMs", "unknownMs"]) stats[field] = Math.max(0, stats[field] - record[field]);
   }
   stats.bowls = Math.max(0, stats.bowls - record.bowls);
   stats.completedSessions = Math.max(0, stats.completedSessions - 1);

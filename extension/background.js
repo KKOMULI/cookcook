@@ -1,7 +1,7 @@
 import { postJson, supportedUrl, matchesDomain } from "./shared.js";
 import {
   STORAGE_KEY, MIGRATION_BACKUP_KEY, freshState, migrateState, running, startSession, setMode, advance,
-  finishLoss, recover, MODES, todaySummary, completionView, requestCompletion, deleteTodayRecord, setFirstUseSeen, setCautionSites,
+  interactWithCat, finishLoss, recover, MODES, todaySummary, completionView, requestCompletion, deleteTodayRecord, setFirstUseSeen, setCautionSites,
 } from "./session.js";
 
 let state;
@@ -82,7 +82,7 @@ function view(full = false, surface = null) {
   return {
     running: running(state), hidden: state.hidden, dismissed: state.dismissed, active, wizard: wizardOpen && !running(state),
     storageIssue, notice, migrationNotice: state.migrationNotice,
-    setup: { firstUseSeen: state.setup.firstUseSeen, cautionSites: [...state.setup.cautionSites] },
+    setup: { firstUseSeen: state.setup.firstUseSeen, cautionSites: [...state.setup.cautionSites], warningBannerEnabled: state.setup.warningBannerEnabled },
     dashboard: { ...today, records: today.records.map(record => ({ ...record })) },
     completion: !running(state) ? completion : null,
     lastResult: full ? completion : undefined,
@@ -93,6 +93,7 @@ function view(full = false, surface = null) {
       breakMs: session.breakMs, unknownMs: session.unknownMs, panCount: session.panCount,
       pendingLoss: session.pendingLosses[0] ? { ...session.pendingLosses[0] } : null,
       warningUntil: session.mode === "unrelated" ? session.warningUntil : 0,
+      catState: session.catState, warningCount: session.warningCount,
       warningLevel: Math.min(Math.max(session.warningCount, 1), 4),
       cookingPhase: session.focusMs % 300000 < 120000 ? "prep" : session.focusMs % 300000 < 270000 ? "stir" : "finish",
     },
@@ -114,7 +115,7 @@ async function foreground() {
 }
 
 async function inject(tab) {
-  const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["visuals.js", "overlay.js"] });
+  const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["typography.js", "design-assets.js", "visuals.js", "overlay.js"] });
   surfaces.set(tab.id, result.documentId);
   activeUi = { tabId: tab.id, documentId: result.documentId };
   return result.documentId;
@@ -219,10 +220,16 @@ async function control(message, sender, popup) {
   if (action === "ack-first-use") { setFirstUseSeen(state); await save(); return view(false, { tabId: sender.tab.id, documentId: sender.documentId, visible: true }); }
   if (action === "save-sites") {
     setCautionSites(state, message.sites || []);
+    if (typeof message.warningBannerEnabled === "boolean") state.setup.warningBannerEnabled = message.warningBannerEnabled;
     if (running(state)) state.session.cautionSites = [...state.setup.cautionSites];
     await save();
     if (running(state)) await refresh(true); else await publish();
     return view(false, { tabId: sender.tab.id, documentId: sender.documentId, visible: true });
+  }
+  if (action === "disable-warning-banner") {
+    state.setup.warningBannerEnabled = false;
+    await save(); await publish();
+    return view(false, sender.tab && { tabId: sender.tab.id, documentId: sender.documentId, visible: true });
   }
   if (action === "start") {
     setCautionSites(state, message.sites || state.setup.cautionSites);
@@ -259,6 +266,12 @@ async function control(message, sender, popup) {
     throw new Error("먼저 새 할 일을 시작해주세요.");
   }
   sample();
+  if (["catch-cat", "return-cat"].includes(action)) {
+    interactWithCat(state, action, message.sessionId, message.warningCount);
+    checkpoint = { wall: Date.now(), mono: performance.now() };
+    await commit();
+    return view(false, { tabId: sender.tab.id, documentId: sender.documentId, visible: true });
+  }
   if (action === "end") {
     context?.controller.abort(); checkpoint = null; requestCompletion(state); wizardOpen = false; await commit(); return view(false, { tabId: sender.tab.id, documentId: sender.documentId, visible: true });
   }

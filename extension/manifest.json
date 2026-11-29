@@ -2,12 +2,52 @@
   "manifest_version": 3,
   "minimum_chrome_version": "108",
   "name": "cookcook (Development)",
-  "version": "0.5.0",
-  "web_accessible_resources": [{ "resources": ["assets/cooking/*.png", "assets/pasta/*.png", "assets/pasta.png", "assets/tomato.png"], "matches": ["http://*/*", "https://*/*"], "use_dynamic_url": true }],
+  "version": "0.6.0",
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "assets/design/*.png"
+      ],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "use_dynamic_url": false
+    },
+    {
+      "resources": [
+        "assets/new design/*.png",
+        "assets/cooking/*.png",
+        "assets/pasta/*.png",
+        "assets/pasta.png",
+        "assets/tomato.png"
+      ],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "use_dynamic_url": true
+    }
+  ],
   "description": "집중 시간으로 파스타를 만들고 주의 사이트 시간을 기록하는 픽셀 주방 도우미입니다.",
-  "permissions": ["activeTab", "scripting", "storage", "alarms", "idle"],
-  "host_permissions": ["http://*/*", "https://*/*", "http://127.0.0.1:8000/*"],
-  "background": { "service_worker": "background.js", "type": "module" },
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "alarms",
+    "idle"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*",
+    "http://127.0.0.1:8000/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
   "options_page": "privacy.html",
-  "action": { "default_title": "cookcook 열기" }
+  "action": {
+    "default_title": "cookcook 열기"
+  }
 }
