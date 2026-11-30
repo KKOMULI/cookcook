@@ -16,6 +16,7 @@ node scripts/verify-flow-step3-dom.mjs
 node scripts/verify-flow-step4-dom.mjs
 node scripts/verify-flow-step5-session.mjs
 node scripts/verify-legacy-record-deletion.mjs
+node scripts/verify-overlay-position.mjs
 ```
 
 DOM checks mock Chrome messaging; session checks cover timing, persistence, midnight accounting and deletion. These do not validate the live ML server, OS sharing UI or sleep/resume behavior.
@@ -36,6 +37,15 @@ Optional Windows browser regression (isolated Edge profile, copied extension and
 ```powershell
 npm.cmd install --prefix .test-deps --no-save --no-package-lock --ignore-scripts jsdom@31.0.0 playwright-core
 node scripts/verify-legacy-record-deletion-browser.cjs
+node scripts/verify-overlay-drag-browser.cjs
+node scripts/verify-overlay-position-browser.cjs
+node scripts/verify-completion-start-browser.cjs
 ```
 
 Set `COOKCOOK_BROWSER_PATH` if Edge is installed elsewhere. Test state and extension copies stay in `.test-deps`. The test copy exposes its Shadow DOM and a state-seeding entry point for inspection; production files do not expose these.
+
+The folded-pet drag browser check mocks runtime messages but uses real pointer input. It covers click versus drag, pointer cancellation, boundary clamping, resize and preserving position when refolding. The detailed panel keeps its original anchor. Drag position is saved through the background worker to chrome.storage.local and shared across tabs/reloads. Smaller viewports clamp the display without overwriting the saved preference. The position browser regression uses an isolated copied extension and real Chrome storage/messages, without backend requests.
+
+The completion/start-screen browser regression checks a 600px-high viewport with sharing feedback, reopening after completion, history preservation, returning-user start flow and actual service-worker termination/restart. It uses an isolated copied extension and stub keyword API.
+
+The position persistence browser fixture fixes Chrome idle detection to active in the test copy only, so an OS screen lock cannot invalidate unrelated reload/tab-position assertions. It does not test real OS lock/unlock behavior.

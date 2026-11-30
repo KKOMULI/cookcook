@@ -1,7 +1,7 @@
 import { postJson, supportedUrl, matchesDomain } from "./shared.js";
 import {
   STORAGE_KEY, MIGRATION_BACKUP_KEY, freshState, migrateState, running, startSession, setMode, advance,
-  hasCompleteDailyTimes, interactWithCat, finishLoss, recover, MODES, todaySummary, completionView, requestCompletion, deleteTodayRecord, setFirstUseSeen, setCautionSites,
+  setLauncherPosition, hasCompleteDailyTimes, interactWithCat, finishLoss, recover, MODES, todaySummary, completionView, requestCompletion, deleteTodayRecord, setFirstUseSeen, setCautionSites,
 } from "./session.js";
 
 let state;
@@ -12,6 +12,7 @@ let checkpoint = null;
 let idle = "active";
 let activeUi = null;
 let wizardOpen = false;
+let welcomeEntryId = null;
 let lastRefreshMono = -Infinity;
 let tail = Promise.resolve();
 const surfaces = new Map();
@@ -21,7 +22,7 @@ const ready = (async () => {
     await chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
     const stored = await chrome.storage.local.get([STORAGE_KEY, MIGRATION_BACKUP_KEY]);
     const saved = stored[STORAGE_KEY];
-    try { state = recover(migrateState(saved)); }
+    try { state = recover(migrateState(saved)); wizardOpen = state.wizardOpen; }
     catch (error) { storageIssue = error.message; state = freshState(); }
     if (!storageIssue && saved?.version !== 4) {
       const update = { [STORAGE_KEY]: state };
@@ -59,6 +60,7 @@ function invalidate() {
 
 async function save() {
   if (storageIssue) throw new Error(storageIssue);
+  state.wizardOpen = wizardOpen;
   try { await chrome.storage.local.set({ [STORAGE_KEY]: state }); }
   catch {
     checkpoint = null;
@@ -74,17 +76,29 @@ function isActiveSurface(surface) {
     || (context?.tabId === surface.tabId && context?.documentId === surface.documentId);
 }
 
+async function restoreActiveSurface(sender) {
+  if (!sender.tab || isActiveSurface({ tabId: sender.tab.id, documentId: sender.documentId })) return;
+  const tab = await foreground();
+  if (!tab || tab.id !== sender.tab.id || !supportedUrl(tab.url)) return;
+  try {
+    const [current] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => true });
+    if (current.documentId !== sender.documentId) return;
+    surfaces.set(tab.id, sender.documentId);
+    activeUi = { tabId: tab.id, documentId: sender.documentId };
+  } catch { /* The page may have navigated while the worker was starting. */ }
+}
+
 function view(full = false, surface = null) {
   const session = state.session;
   const today = todaySummary(state);
   const completion = completionView(state);
   const active = isActiveSurface(surface) && surface?.visible !== false;
   return {
-    running: running(state), hidden: state.hidden, dismissed: state.dismissed, active, wizard: wizardOpen && !running(state),
+    running: running(state), hidden: state.hidden, dismissed: state.dismissed, active, wizard: wizardOpen && !running(state), welcomeEntryId,
     storageIssue, notice, migrationNotice: state.migrationNotice,
-    setup: { firstUseSeen: state.setup.firstUseSeen, cautionSites: [...state.setup.cautionSites], warningBannerEnabled: state.setup.warningBannerEnabled },
+    setup: { firstUseSeen: state.setup.firstUseSeen, cautionSites: [...state.setup.cautionSites], warningBannerEnabled: state.setup.warningBannerEnabled, launcherPosition: state.setup.launcherPosition ? { ...state.setup.launcherPosition } : null },
     dashboard: { ...today, records: today.records.map(record => ({ ...record, preserveTimesOnDelete: !hasCompleteDailyTimes(record) })) },
-    completion: !running(state) ? completion : null,
+    completion: !running(state) && !wizardOpen ? completion : null,
     lastResult: full ? completion : undefined,
     session: !session ? null : {
       id: session.id, goal: session.goal, keywords: full ? [...session.keywords] : undefined,
@@ -125,7 +139,7 @@ async function openOverlay(tab) {
   if (!tab?.id || !supportedUrl(tab.url)) throw new Error("일반 웹페이지에서 열어주세요.");
   const documentId = await inject(tab);
   state.hidden = false; state.dismissed = false;
-  if (!running(state) && !state.lastResult) wizardOpen = true;
+  if (!running(state) && !wizardOpen) { wizardOpen = true; welcomeEntryId = crypto.randomUUID(); }
   await save();
   await chrome.tabs.sendMessage(tab.id, { type: "cookcook:state", state: view(false, { tabId: tab.id, documentId, visible: true }) }, { documentId });
 }
@@ -213,6 +227,12 @@ async function control(message, sender, popup) {
   const action = message.action;
   if (action === "get") return view(true, sender.tab && { tabId: sender.tab.id, documentId: sender.documentId, visible: true });
   if (storageIssue) throw new Error(storageIssue);
+  if (action === "save-launcher-position") {
+    if (!sender.tab || !isActiveSurface({ tabId: sender.tab.id, documentId: sender.documentId })) throw new Error("현재 페이지에서 고양이를 옮겨주세요.");
+    setLauncherPosition(state, message.position);
+    await commit();
+    return view(false, { tabId: sender.tab.id, documentId: sender.documentId, visible: true });
+  }
   if (action === "suggest") {
     const result = await postJson("/v1/goals/keywords", { goal: message.goal });
     return { payload: { keywords: Array.isArray(result.keywords) ? result.keywords : [] }, ...view(false, sender.tab && { tabId: sender.tab.id, documentId: sender.documentId, visible: true }) };
@@ -240,7 +260,7 @@ async function control(message, sender, popup) {
     return view(false, { tabId: sender.tab.id, documentId: sender.documentId, visible: true });
   }
   if (action === "new-task") {
-    invalidate(); state.session = null; wizardOpen = true; state.hidden = false; state.dismissed = false; await save(); await publish();
+    invalidate(); state.session = null; wizardOpen = true; welcomeEntryId = crypto.randomUUID(); state.hidden = false; state.dismissed = false; await save(); await publish();
     return view(false, { tabId: sender.tab.id, documentId: sender.documentId, visible: true });
   }
   if (action === "delete-record") {
@@ -292,6 +312,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!popup && !content) return;
   if (!["cookcook:control", "cookcook:heartbeat", "cookcook:loss-ended"].includes(message.type)) return;
   serial(async () => {
+    if (content) await restoreActiveSurface(sender);
     if (message.type === "cookcook:heartbeat" && content) return heartbeat(message, sender);
     if (message.type === "cookcook:loss-ended" && content) {
       if (finishLoss(state, message.id)) await commit();

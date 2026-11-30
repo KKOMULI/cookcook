@@ -38,3 +38,8 @@ console.log('PASS full session audit: timer/award boundaries, escape/catch/repea
  assert.equal(c.s.session.focusMs,10000);assert.equal(c.s.session.distractedMs,390000);assert.equal(c.s.session.roundMs,360000);
  console.log('PASS cumulative distraction survives focus return; escape and repeat remain based on uninterrupted distraction');
 }
+
+{
+ const old=freshState();delete old.wizardOpen;assert.equal(migrateState(old).wizardOpen,false);const setup=freshState();setup.wizardOpen=true;assert.equal(migrateState(JSON.parse(JSON.stringify(setup))).wizardOpen,true);assert.ok(validState(setup));
+ console.log('PASS start-screen state survives persistence and old saves migrate safely');
+}

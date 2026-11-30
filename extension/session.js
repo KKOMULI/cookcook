@@ -18,6 +18,16 @@ export const MODES = {
 const nonnegative = value => Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER;
 const integer = value => nonnegative(value) && Number.isSafeInteger(value);
 
+export function validLauncherPosition(position) {
+  return position === null || (!!position && typeof position === "object" && !Array.isArray(position)
+    && nonnegative(position.x) && nonnegative(position.y));
+}
+
+export function setLauncherPosition(state, position) {
+  if (!validLauncherPosition(position)) throw new Error("고양이 위치를 저장할 수 없어요.");
+  state.setup.launcherPosition = position === null ? null : { x: position.x, y: position.y };
+}
+
 export function dayKey(now) {
   const date = new Date(now);
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -30,7 +40,8 @@ function emptyDay(date) {
 export function freshState(now = Date.now()) {
   return {
     version: 4,
-    setup: { firstUseSeen: false, cautionSites: [], warningBannerEnabled: true },
+    wizardOpen: false,
+    setup: { firstUseSeen: false, cautionSites: [], warningBannerEnabled: true, launcherPosition: null },
     session: null,
     day: emptyDay(dayKey(now)),
     archive: {},
@@ -125,10 +136,11 @@ function normalizeMadeBowls(state) {
 
 export function validState(state) {
   return !!state && state.version === 4
-    && !!state.setup && typeof state.setup.firstUseSeen === "boolean" && typeof state.setup.warningBannerEnabled === "boolean" && validCautionSites(state.setup.cautionSites)
+    && !!state.setup && typeof state.setup.firstUseSeen === "boolean" && typeof state.setup.warningBannerEnabled === "boolean" && validLauncherPosition(state.setup.launcherPosition) && validCautionSites(state.setup.cautionSites)
     && validSession(state.session) && validStats(state.day) && validResult(state.lastResult)
     && !!state.archive && !Array.isArray(state.archive) && typeof state.archive === "object"
     && Object.entries(state.archive).every(([date, stats]) => date !== state.day.date && validDate(date) && validStats(stats) && stats.date === date)
+    && typeof state.wizardOpen === "boolean"
     && typeof state.migrationNotice === "string" && typeof state.hidden === "boolean" && typeof state.dismissed === "boolean";
 }
 
@@ -202,8 +214,10 @@ export function migrateState(saved, now = Date.now()) {
   if (saved === undefined) return freshState(now);
   if (saved?.version === 4) {
     const current = structuredClone(saved);
+    if (typeof current.wizardOpen !== "boolean") current.wizardOpen = false;
     if (typeof current.dismissed !== "boolean") current.dismissed = false;
     if (typeof current.setup?.warningBannerEnabled !== "boolean") current.setup.warningBannerEnabled = true;
+    if (current.setup && typeof current.setup === "object" && !validLauncherPosition(current.setup.launcherPosition)) current.setup.launcherPosition = null;
     normalizeMadeBowls(current);
     if (!validState(current)) throw new Error("저장한 기록의 일부가 없거나 손상되어 읽을 수 없어요. 기존 데이터는 보존했어요.");
     upgradeDistraction(current.session);

@@ -2,7 +2,7 @@
   if (globalThis.__cookcookV3) return;
   globalThis.__cookcookV3 = true;
   const visuals = globalThis.cookcookVisuals;
-  const designFiles = {"Title Design.png":"logo.png", "cat main.png":"cat.png", "cat main_Angry.png":"cat-angry.png", "spagetti.png":"pasta.png"};
+  const designFiles = {"Title Design.png":"logo.png", "cat main.png":"cat.png", "angryCat_ver2.png":"cat-angry.png", "spagetti.png":"pasta.png"};
   const designUrl = name => globalThis.cookcookDesignAssets?.[designFiles[name]] || chrome.runtime.getURL(`assets/design/${designFiles[name]}`);
   if (!visuals?.valid()) return;
 
@@ -21,6 +21,7 @@
   let sending = false;
   let screen = "main";
   let wizardStep = "welcome";
+  let lastWelcomeEntryId = null;
   let draftGoal = "";
   let draftKeywords = [];
   let suggestedGoal = "";
@@ -30,6 +31,11 @@
   let draftWarningBannerEnabled = true;
   let dismissedWarningUntil = 0;
   let activeLoss = "";
+  let launcherPosition = null;
+  let launcherOffset = { x: 0, y: 0 };
+  let launcherDrag = null;
+  let suppressLauncherClick = false;
+  let pendingLauncherSaves = 0;
 
   const copy = {
     warning: [
@@ -56,6 +62,7 @@
     for (const stop of artAnimations) stop();
     artAnimations.clear();
     document.removeEventListener("visibilitychange", surfaceChanged);
+    window.removeEventListener("resize", positionLauncher);
     try { chrome.runtime.onMessage.removeListener(receiveState); } catch { /* invalidated */ }
     host?.remove(); host = null; root = null; state = null;
   }
@@ -100,6 +107,7 @@
   }
 
   function mount() {
+    launcherOffset = { x: 0, y: 0 }; launcherDrag = null;
     document.querySelectorAll("[data-cookcook-v3]").forEach(node => node.remove());
     host = document.createElement("div");
     host.setAttribute("data-cookcook-v3", "");
@@ -138,10 +146,11 @@
       .detail-actions{display:grid;grid-template-columns:1fr;gap:9px}.detail-actions button{margin:0;font-size:13px;font-weight:500}
       .launcher{width:132px;max-width:100%;margin-left:auto;padding:0 4px 4px;border:0;background:transparent;box-shadow:none;display:flex;flex-direction:column;gap:0;color:var(--accent-ink);border-radius:16px;position:relative}.launcher-cat{display:block;width:120px;height:120px;max-width:100%}.launcher-time{font:800 20px/1.25 "CookcookSaeum",system-ui,sans-serif;padding:2px 9px;border-radius:12px;background:#ccebb6;box-shadow:0 1px 4px #38231d20;color:#292a23;text-shadow:none}.launcher[data-mode="unrelated"] .launcher-time{color:#392a25;background:#efc5ba}.launcher:not([data-mode="related"]):not([data-mode="unrelated"]) .launcher-time{background:#e9e3d8;color:#746b60}.launcher[data-cat-tone="sad"] .launcher-cat,.warning-layer[data-cat-tone="sad"] .warning-cat{filter:grayscale(1)}.warning-cat{width:140px;height:150px;margin:8px auto 12px}.launcher:focus-visible{outline:3px solid #ad261c;outline-offset:3px}
       .bar-status{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-      .result-art{display:block;width:150px;height:120px;margin:12px auto}.result-feedback{color:#526a29;font-size:12px;overflow-wrap:anywhere}.result-feedback:empty{display:none}.archive-pasta{display:flex;align-items:center;gap:8px;margin:12px 0;color:var(--accent-ink)}.archive-pasta strong{font-size:16px}.archive-pasta .food{width:60px;height:42px}.record-stats{font-size:14px;color:var(--accent-ink);margin:7px 0;overflow-wrap:anywhere}.record-head strong{font-size:14px;font-weight:700}.record-delete{min-width:28px;min-height:28px;font-size:18px}.help-rules{padding-left:19px;margin:18px 0 24px;display:grid;gap:14px;color:var(--muted-text);word-break:keep-all;overflow-wrap:anywhere}.current-record{border-left:3px solid #e8b432;padding-left:9px;margin:12px 0}.current-record:empty{display:none}
+      .result-art{display:block;width:120px;height:76px;margin:6px auto}.plate .design-cat{height:90px}[data-view="result"] .title{margin-bottom:4px}[data-view="result"] .result-goal{line-height:1.35;margin:4px 0;overflow-wrap:anywhere}[data-view="result"] .pan-total{margin:4px 0 10px}[data-view="result"] .result-feedback{margin:4px 0;font-size:16px}[data-view="result"] .error:empty{display:none}.result-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:10px}.result-actions button{margin:0}.result-actions .primary{grid-column:1/-1}[data-view="welcome"] .hero{height:110px;width:110px;margin:16px auto}[data-view="welcome"] .title{text-align:center;margin-bottom:6px}.result-feedback{color:#526a29;font-size:12px;overflow-wrap:anywhere}.result-feedback:empty{display:none}.archive-pasta{display:flex;align-items:center;gap:8px;margin:12px 0;color:var(--accent-ink)}.archive-pasta strong{font-size:16px}.archive-pasta .food{width:60px;height:42px}.record-stats{font-size:14px;color:var(--accent-ink);margin:7px 0;overflow-wrap:anywhere}.record-head strong{font-size:14px;font-weight:700}.record-delete{min-width:28px;min-height:28px;font-size:18px}.help-rules{padding-left:19px;margin:18px 0 24px;display:grid;gap:14px;color:var(--muted-text);word-break:keep-all;overflow-wrap:anywhere}.current-record{border-left:3px solid #e8b432;padding-left:9px;margin:12px 0}.current-record:empty{display:none}
       @media(max-width:360px){.body{padding:9px 15px 12px}.detail-heading h1{font-size:18px}.detail-status{font-size:14px}.brand-label{width:145px}}
       .bowl-value{display:flex;align-items:center;justify-content:flex-end;gap:6px}.bowl-art{display:inline-block;width:35px;height:28px;background-position:center;background-repeat:no-repeat;background-size:contain}.design-cat{image-rendering:auto}.launcher-cat{height:126px;width:120px;background-size:contain;background-position:center bottom;transform-origin:center bottom}:host([data-mode="related"]) .launcher-cat{animation:chefWork 1.2s ease-in-out infinite}@keyframes chefWork{0%,100%{transform:rotate(-2deg) translateY(0)}50%{transform:rotate(2deg) translateY(-3px)}}
       .shell{font-size:19px;font-synthesis:none}.title{font-size:25px}.detail-heading h1{font-size:26px;letter-spacing:0}.detail-status{font-size:22px}.goal-text{font-size:24px;line-height:1.35}.detail-summary dt{font-size:18px}.detail-summary dd{font-size:29px}.detail-actions button{font-size:19px}.muted{font-size:16px}.count{font-size:15px}.record-head strong{font-size:20px}.record-stats{font-size:18px}.archive-pasta strong{font-size:22px}.pan-total{font-size:23px}.launcher-time{font-size:26px;font-synthesis:none}.warning-layer{font-family:"CookcookSaeum",system-ui,sans-serif;font-size:19px}.warning-layer strong{font-size:25px}.warning-layer small{font-size:17px}.bar button{font-family:system-ui,sans-serif}.result-feedback{font-size:17px}
+      .launcher{touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}.launcher[data-dragging="true"]{cursor:grabbing}.launcher[data-dragging="true"] .launcher-cat{animation-play-state:paused}
       @media(prefers-reduced-motion:reduce){.launcher-cat{animation:none!important}}
       @media(prefers-reduced-motion:reduce){.runner{animation:none}.rain-noodle{display:none}}
     `;
@@ -149,7 +158,7 @@
     launcher.innerHTML = '<span class="launcher-status screen-reader">요리 준비 중</span><span class="launcher-time" role="timer"></span>';
     launcher.prepend(animatedCook("launcher-cat"));
     launcher.setAttribute("aria-label", "고양이를 눌러 상세 화면 열기");
-    launcher.title = "상세 화면 열기";
+    launcher.title = "클릭해서 열기 · 드래그해서 이동";
     const shell = document.createElement("section"); shell.className = "shell"; shell.setAttribute("aria-label", "cookcook"); shell.hidden = true;
     shell.innerHTML = '<header class="bar"><img class="brand-label" alt="Cook Cook"><span class="bar-status" role="status" aria-live="polite">요리 준비 중</span><span class="bar-actions"><button type="button" class="bar-tool" data-header-archive data-local="archive" aria-label="오늘의 주방기록" title="오늘의 주방기록">◷</button><button type="button" class="bar-tool" data-header-settings data-local="settings" aria-label="설정" title="설정">⚙</button><span class="bar-divider" data-header-divider aria-hidden="true"></span><button type="button" data-action="hide" aria-label="접기" title="작게 접기">−</button><button type="button" data-action="close" aria-label="화면 닫기" title="화면만 닫기·기록은 계속">×</button></span></header><div class="body"></div>';
     shell.querySelector(".brand-label").src = designUrl("Title Design.png");
@@ -168,7 +177,21 @@
     themeMedia = matchMedia("(prefers-color-scheme: dark)");
     themeMediaListener = applyPageTheme;
     themeMedia.addEventListener("change", themeMediaListener);
-    launcher.addEventListener("click", () => { screen = "main"; void runAction("show"); });
+    launcher.addEventListener("pointerdown", startLauncherDrag);
+    launcher.addEventListener("pointermove", moveLauncherDrag);
+    launcher.addEventListener("pointerup", finishLauncherDrag);
+    launcher.addEventListener("pointercancel", cancelLauncherDrag);
+    launcher.addEventListener("lostpointercapture", cancelLauncherDrag);
+    launcher.addEventListener("dragstart", event => event.preventDefault());
+    launcher.addEventListener("click", event => {
+      if (suppressLauncherClick && event.detail !== 0) {
+        suppressLauncherClick = false; event.preventDefault(); event.stopPropagation(); return;
+      }
+      suppressLauncherClick = false;
+      screen = "main"; void runAction("show");
+    });
+    window.addEventListener("resize", positionLauncher);
+    globalThis.cookcookFontReady?.then(positionLauncher);
     shell.addEventListener("click", handleClick);
     shell.addEventListener("submit", handleSubmit);
     shell.addEventListener("input", handleInput);
@@ -179,6 +202,67 @@
     shell.addEventListener("compositionupdate", stopTextInputPropagation);
     shell.addEventListener("compositionend", finishTextComposition);
   }
+
+  function positionLauncher() {
+    const launcher = root?.querySelector(".launcher");
+    if (!launcher || launcher.hidden || !launcherPosition || host?.style.display === "none") return;
+    const rect = launcher.getBoundingClientRect();
+    // The detailed panel keeps its original anchor; only the folded pet moves.
+    const origin = { x: rect.left - launcherOffset.x, y: rect.top - launcherOffset.y };
+    const clamp = (value, size, viewport) => Math.max(0, Math.min(value, Math.max(0, viewport - size)));
+    launcherPosition = {
+      x: clamp(launcherPosition.x, rect.width, innerWidth),
+      y: clamp(launcherPosition.y, rect.height, innerHeight),
+    };
+    launcherOffset = { x: launcherPosition.x - origin.x, y: launcherPosition.y - origin.y };
+    launcher.style.transform = `translate(${launcherOffset.x}px, ${launcherOffset.y}px)`;
+  }
+
+  function startLauncherDrag(event) {
+    if (event.button !== 0 || event.isPrimary === false || launcherDrag) return;
+    const launcher = event.currentTarget;
+    const rect = launcher.getBoundingClientRect();
+    launcherDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: rect.left, top: rect.top, moved: false };
+    suppressLauncherClick = false;
+    launcher.setPointerCapture(event.pointerId);
+    event.stopPropagation();
+  }
+
+  function moveLauncherDrag(event) {
+    if (!launcherDrag || event.pointerId !== launcherDrag.id) return;
+    const dx = event.clientX - launcherDrag.x;
+    const dy = event.clientY - launcherDrag.y;
+    if (!launcherDrag.moved && Math.hypot(dx, dy) < 5) return;
+    launcherDrag.moved = true;
+    event.currentTarget.dataset.dragging = "true";
+    launcherPosition = { x: launcherDrag.left + dx, y: launcherDrag.top + dy };
+    positionLauncher();
+    event.preventDefault(); event.stopPropagation();
+  }
+
+  function finishLauncherDrag(event) {
+    if (!launcherDrag || event.pointerId !== launcherDrag.id) return;
+    const launcher = event.currentTarget;
+    const moved = launcherDrag.moved;
+    suppressLauncherClick = moved || event.type !== "pointerup";
+    launcherDrag = null;
+    delete launcher.dataset.dragging;
+    if (launcher.hasPointerCapture(event.pointerId)) launcher.releasePointerCapture(event.pointerId);
+    if (moved && launcherPosition) void saveLauncherPosition({ ...launcherPosition });
+    event.stopPropagation();
+  }
+
+  async function saveLauncherPosition(position) {
+    pendingLauncherSaves++;
+    try { await control("save-launcher-position", { position }); }
+    catch (error) { setError(error.message); }
+    finally {
+      pendingLauncherSaves--;
+      if (!pendingLauncherSaves && visuals.valid() && state) render(state);
+    }
+  }
+
+  function cancelLauncherDrag(event) { finishLauncherDrag(event); }
 
   function sprite(kind, index, className) {
     if (kind !== "pasta") return visuals.sprite(kind, index, className).node;
@@ -232,8 +316,10 @@
   }
 
   function renderWelcome() {
-    setBody('<h1 class="title">어서 오라냥, 주방장!</h1><p class="copy">집중하는 동안 파스타를 만들겠다냥.</p><div class="art"></div><p class="error" role="alert"></p><button class="primary" data-local="welcome-next">시작하기 →</button>');
-    body().querySelector(".art").append(animatedCook("hero"));
+    if (body().querySelector('[data-view="welcome"]')) return;
+    setBody('<section data-view="welcome"><h1 class="title"></h1><div class="art"></div><p class="error" role="alert"></p><button class="primary" data-local="welcome-next">새 할 일 시작하기</button></section>');
+    body().querySelector('.title').textContent = state.setup.firstUseSeen ? '다시 왔냥, 주방장!' : '어서 오라냥, 주방장!';
+    body().querySelector('.art').append(animatedCook('hero'));
   }
 
   function renderHelp(first = false) {
@@ -383,7 +469,7 @@
       return;
     }
     if (body().querySelector('[data-view="result"]')?.dataset.session !== result.sessionId) {
-      setBody('<section data-view="result"><h1 class="title">수고했다냥, 주방장!</h1><p class="copy result-goal"></p><div class="plate"></div><p class="pan-total"></p><dl class="summary"><dt>집중 시간</dt><dd data-result="focus"></dd><dt>딴짓 시간</dt><dd data-result="distracted"></dd></dl><p class="result-feedback" role="status" aria-live="polite"></p><p class="error" role="alert"></p><button class="secondary" data-local="share">자랑하기</button><button class="secondary" data-local="archive">기록 보기</button><button class="primary" data-action="new-task">다시 시작하기</button></section>');
+      setBody('<section data-view="result"><h1 class="title">수고했다냥, 주방장!</h1><p class="copy result-goal"></p><div class="plate"></div><p class="pan-total"></p><dl class="summary"><dt>집중 시간</dt><dd data-result="focus"></dd><dt>딴짓 시간</dt><dd data-result="distracted"></dd></dl><p class="result-feedback" role="status" aria-live="polite"></p><p class="error" role="alert"></p><div class="result-actions"><button class="secondary" data-local="share">자랑하기</button><button class="secondary" data-local="archive">기록 보기</button><button class="primary" data-action="new-task">다시 시작하기</button></div></section>');
       body().querySelector('[data-view="result"]').dataset.session = result.sessionId;
       body().querySelector('.plate').append(result.bowls ? sprite('pasta', 0, 'result-art') : animatedCook('result-art'));
     }
@@ -422,7 +508,7 @@
     }
     const repeated = session.warningCount > 1;
     layer.dataset.catTone = repeated ? "sad" : "angry";
-    layer.querySelector('.warning-cat').style.backgroundImage = `url("${designUrl("cat main_Angry.png")}")`;
+    layer.querySelector('.warning-cat').style.backgroundImage = `url("${designUrl("angryCat_ver2.png")}")`;
     layer.querySelector('strong').textContent = repeated ? "이제는 일 하셔야 해요..." : "이제 다시 할 일 하실거죠?";
     layer.querySelector("small").textContent = `연속 딴짓 ${duration(session.roundMs)} · X를 누르면 제자리로 돌아간다냥. 집중하면 요리를 다시 시작한다냥!`;
   }
@@ -436,7 +522,7 @@
     cat.className = `runaway-cat${visuals.reduced() ? " reduced" : ""}`;
     cat.setAttribute("aria-label", "도망가는 고양이 잡기"); cat.title = "날 잡아보라냥!";
     const runawayArt = animatedCook("runaway-art");
-    runawayArt.style.backgroundImage = `url("${designUrl("cat main_Angry.png")}")`;
+    runawayArt.style.backgroundImage = `url("${designUrl("angryCat_ver2.png")}")`;
     cat.append(runawayArt);
     cat.addEventListener("click", () => void catAction("catch-cat"));
     root.querySelector(".effects").append(cat);
@@ -481,9 +567,20 @@
 
   function render(next) {
     if (!visuals.valid()) return;
+    if (next?.wizard && next.welcomeEntryId && next.welcomeEntryId !== lastWelcomeEntryId) {
+      lastWelcomeEntryId = next.welcomeEntryId;
+      screen = "main"; wizardStep = "welcome"; draftGoal = ""; draftKeywords = []; suggestedGoal = ""; draftSitesInitialized = false;
+    }
     state = next;
     if (!host?.isConnected) mount();
     applyPageTheme();
+    if (!launcherDrag && !pendingLauncherSaves && state?.setup && Object.hasOwn(state.setup, "launcherPosition")) {
+      launcherPosition = state.setup.launcherPosition ? { ...state.setup.launcherPosition } : null;
+      if (!launcherPosition) {
+        launcherOffset = { x: 0, y: 0 };
+        root.querySelector(".launcher").style.transform = "";
+      }
+    }
     host.dataset.mode = state?.session?.mode || "";
     const visible = !!state && !state.dismissed && state.active && !document.hidden && (state.running || state.completion || state.wizard);
     host.style.setProperty("display", visible ? "block" : "none", "important");
@@ -497,11 +594,16 @@
     root.querySelector("[data-header-settings]").hidden = !showSettings;
     root.querySelector("[data-header-divider]").hidden = !(showArchive || showSettings);
     const collapsed = state.hidden && (state.running || !!state.completion || state.wizard);
+    if (!collapsed && launcherDrag) {
+      const pointerId = launcherDrag.id; launcherDrag = null; suppressLauncherClick = true;
+      delete launcher.dataset.dragging;
+      if (launcher.hasPointerCapture(pointerId)) launcher.releasePointerCapture(pointerId);
+    }
     launcher.hidden = !collapsed;
     launcher.dataset.mode = state.session?.mode || "";
     launcher.dataset.catTone = state.session?.mode === "unrelated" && state.session.catState === "home" && state.session.roundMs >= 60000 ? "sad" : "normal";
     const miniCat = launcher.querySelector('.launcher-cat');
-    miniCat.style.backgroundImage = `url("${designUrl(state.session?.mode === "unrelated" ? "cat main_Angry.png" : "cat main.png")}")`;
+    miniCat.style.backgroundImage = `url("${designUrl(state.session?.mode === "unrelated" ? "angryCat_ver2.png" : "cat main.png")}")`;
     miniCat.style.visibility = state.running && state.session.mode === "unrelated" && state.session.catState !== "home" ? "hidden" : "visible";
     launcher.setAttribute('aria-label', `${state.session?.modeText || 'cookcook'} · 상세 화면 열기`);
     shell.hidden = collapsed || state.completion?.phase === "run";
@@ -516,6 +618,7 @@
       else if (state.completion) renderCompletion();
       else renderMain();
     }
+    positionLauncher();
     updateStatusLabels();
     renderWarning(); renderRunaway(); renderRunner(); renderLoss();
     clearTimeout(completionTimer);
@@ -613,7 +716,7 @@
     const action = event.target.closest("[data-action]")?.dataset.action;
     if (action) {
       if (action === "end" && !confirm("현재 할 일을 완료할까요? 기록은 즉시 저장됩니다.")) return;
-      if (action === "new-task") { screen = "main"; wizardStep = "goal"; draftGoal = ""; draftKeywords = []; suggestedGoal = ""; draftSitesInitialized = false; }
+      if (action === "new-task") { screen = "main"; wizardStep = "welcome"; draftGoal = ""; draftKeywords = []; suggestedGoal = ""; draftSitesInitialized = false; }
       await runAction(action); return;
     }
     const deleteRecordId = event.target.closest("[data-delete-record]")?.dataset.deleteRecord;
@@ -638,7 +741,7 @@
     }
     const local = event.target.closest("[data-local]")?.dataset.local;
     if (!local) return;
-    if (local === "welcome-next") { wizardStep = "help"; render(state); }
+    if (local === "welcome-next") { wizardStep = state.setup.firstUseSeen ? "goal" : "help"; render(state); }
     else if (local === "help-ack") { try { await control("ack-first-use"); wizardStep = "goal"; render(state); } catch (error) { setError(error.message); } }
     else if (local === "back-help") { wizardStep = "help"; render(state); }
     else if (local === "back-goal") { wizardStep = "goal"; render(state); }
