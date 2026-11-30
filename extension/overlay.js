@@ -36,6 +36,9 @@
   let launcherDrag = null;
   let suppressLauncherClick = false;
   let pendingLauncherSaves = 0;
+  let detailAnchor = null;
+  let detailOffset = { x: 0, y: 0 };
+  let detailResizeObserver = null;
 
   const copy = {
     warning: [
@@ -62,7 +65,8 @@
     for (const stop of artAnimations) stop();
     artAnimations.clear();
     document.removeEventListener("visibilitychange", surfaceChanged);
-    window.removeEventListener("resize", positionLauncher);
+    window.removeEventListener("resize", positionSurfaces);
+    detailResizeObserver?.disconnect();
     try { chrome.runtime.onMessage.removeListener(receiveState); } catch { /* invalidated */ }
     host?.remove(); host = null; root = null; state = null;
   }
@@ -108,6 +112,8 @@
 
   function mount() {
     launcherOffset = { x: 0, y: 0 }; launcherDrag = null;
+    detailOffset = { x: 0, y: 0 };
+    detailResizeObserver?.disconnect();
     document.querySelectorAll("[data-cookcook-v3]").forEach(node => node.remove());
     host = document.createElement("div");
     host.setAttribute("data-cookcook-v3", "");
@@ -188,10 +194,16 @@
         suppressLauncherClick = false; event.preventDefault(); event.stopPropagation(); return;
       }
       suppressLauncherClick = false;
+      const rect = launcher.getBoundingClientRect();
+      detailAnchor = { x: rect.left + rect.width / 2, y: rect.bottom };
       screen = "main"; void runAction("show");
     });
-    window.addEventListener("resize", positionLauncher);
-    globalThis.cookcookFontReady?.then(positionLauncher);
+    window.addEventListener("resize", positionSurfaces);
+    if (typeof ResizeObserver !== "undefined") {
+      detailResizeObserver = new ResizeObserver(positionDetail);
+      detailResizeObserver.observe(shell);
+    }
+    globalThis.cookcookFontReady?.then(positionSurfaces);
     shell.addEventListener("click", handleClick);
     shell.addEventListener("submit", handleSubmit);
     shell.addEventListener("input", handleInput);
@@ -207,7 +219,7 @@
     const launcher = root?.querySelector(".launcher");
     if (!launcher || launcher.hidden || !launcherPosition || host?.style.display === "none") return;
     const rect = launcher.getBoundingClientRect();
-    // The detailed panel keeps its original anchor; only the folded pet moves.
+    // Keep the folded pet separate from the panel so refolding preserves its position.
     const origin = { x: rect.left - launcherOffset.x, y: rect.top - launcherOffset.y };
     const clamp = (value, size, viewport) => Math.max(0, Math.min(value, Math.max(0, viewport - size)));
     launcherPosition = {
@@ -217,6 +229,23 @@
     launcherOffset = { x: launcherPosition.x - origin.x, y: launcherPosition.y - origin.y };
     launcher.style.transform = `translate(${launcherOffset.x}px, ${launcherOffset.y}px)`;
   }
+
+  function positionDetail() {
+    const shell = root?.querySelector(".shell");
+    if (!shell || shell.hidden || !detailAnchor || host?.style.display === "none") return;
+    const rect = shell.getBoundingClientRect();
+    const origin = { x: rect.left - detailOffset.x, y: rect.top - detailOffset.y };
+    const clamp = (value, size, viewport) => {
+      const margin = Math.min(8, Math.max(0, (viewport - size) / 2));
+      return Math.max(margin, Math.min(value, viewport - size - margin));
+    };
+    const left = clamp(detailAnchor.x - rect.width / 2, rect.width, innerWidth);
+    const top = clamp(detailAnchor.y - rect.height, rect.height, innerHeight);
+    detailOffset = { x: left - origin.x, y: top - origin.y };
+    shell.style.transform = `translate(${detailOffset.x}px, ${detailOffset.y}px)`;
+  }
+
+  function positionSurfaces() { positionLauncher(); positionDetail(); }
 
   function startLauncherDrag(event) {
     if (event.button !== 0 || event.isPrimary === false || launcherDrag) return;
@@ -618,7 +647,7 @@
       else if (state.completion) renderCompletion();
       else renderMain();
     }
-    positionLauncher();
+    positionSurfaces();
     updateStatusLabels();
     renderWarning(); renderRunaway(); renderRunner(); renderLoss();
     clearTimeout(completionTimer);

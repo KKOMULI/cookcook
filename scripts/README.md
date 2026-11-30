@@ -38,14 +38,17 @@ Optional Windows browser regression (isolated Edge profile, copied extension and
 npm.cmd install --prefix .test-deps --no-save --no-package-lock --ignore-scripts jsdom@31.0.0 playwright-core
 node scripts/verify-legacy-record-deletion-browser.cjs
 node scripts/verify-overlay-drag-browser.cjs
+node scripts/verify-overlay-panel-browser.cjs
 node scripts/verify-overlay-position-browser.cjs
 node scripts/verify-completion-start-browser.cjs
 ```
 
 Set `COOKCOOK_BROWSER_PATH` if Edge is installed elsewhere. Test state and extension copies stay in `.test-deps`. The test copy exposes its Shadow DOM and a state-seeding entry point for inspection; production files do not expose these.
 
-The folded-pet drag browser check mocks runtime messages but uses real pointer input. It covers click versus drag, pointer cancellation, boundary clamping, resize and preserving position when refolding. The detailed panel keeps its original anchor. Drag position is saved through the background worker to chrome.storage.local and shared across tabs/reloads. Smaller viewports clamp the display without overwriting the saved preference. The position browser regression uses an isolated copied extension and real Chrome storage/messages, without backend requests.
+The folded-pet drag browser check mocks runtime messages but uses real pointer input. It covers click versus drag, pointer cancellation, boundary clamping, resize and preserving position when refolding. Clicking the folded pet opens the detail panel near it, with viewport clamping and reflow/resize adjustment. Drag position is saved through the background worker to chrome.storage.local and shared across tabs/reloads. Smaller viewports clamp the display without overwriting the saved preference. The position browser regression uses an isolated copied extension and real Chrome storage/messages, without backend requests.
 
 The completion/start-screen browser regression checks a 600px-high viewport with sharing feedback, reopening after completion, history preservation, returning-user start flow and actual service-worker termination/restart. It uses an isolated copied extension and stub keyword API.
 
 The position persistence browser fixture fixes Chrome idle detection to active in the test copy only, so an OS screen lock cannot invalidate unrelated reload/tab-position assertions. It does not test real OS lock/unlock behavior.
+
+The panel browser regression checks all four corners and the center at desktop/narrow viewport sizes, refolding without moving the pet, and re-clamping after resize, navigation and content-height changes.
