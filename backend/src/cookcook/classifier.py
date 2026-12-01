@@ -13,7 +13,32 @@ kiwi = Kiwi()
 #문장을 단어들로 추출
 def extractKeywords(goal: str) -> list[str]:
     tokens = kiwi.tokenize(goal)
-    return list(set(token.form for token in tokens if token.tag in ['NNG', 'NNP', 'SL']))
+    keywords = []
+    
+    current_word = ""
+    last_end = -1
+    for i, token in enumerate(tokens):
+        is_target = token.tag in ['NNG', 'NNP', 'SL']
+        is_verb = (i + 1 < len(tokens) and tokens[i + 1].tag in ['XSV', 'XSA'])
+        
+        if is_target and not is_verb:
+            if current_word and token.start == last_end:
+                current_word += token.form
+            else:
+                if current_word:
+                    keywords.append(current_word)
+                current_word = token.form
+            
+            last_end = token.start + token.len
+        else:
+            if current_word:
+                keywords.append(current_word)
+                current_word = ""
+                last_end = -1
+    if current_word:
+        keywords.append(current_word)
+        
+    return list(set(keywords))
 
 
 #vectors 초기화
@@ -26,13 +51,18 @@ for lang in languages:
     vectors[lang] = KeyedVectors.load(str(file_paths[lang]), mmap = 'r')
 
 
-#임시 threshold
-STRONG_THRESHOLD = 0.50
-MODERATE_THRESHOLD = 0.30
-TARGET_STRONG_CNT = 1
-TARGET_MODERATE_CNT = 3
+
 
 def classifyLabel(keywords: list[str], main_text: str) -> str:
+    #임시 threshold
+    STRONG_THRESHOLD = 0.50
+    MODERATE_THRESHOLD = 0.30
+    TARGET_STRONG_RATIO = 0.01
+    TARGET_MODERATE_RATIO = 0.03
+
+    sameCnt = 0
+    TARGET_SAME_RATIO = 0.001
+
     #키워드 단어들 벡터
     keyword_vectors = []
     for keyword in keywords:
@@ -41,9 +71,18 @@ def classifyLabel(keywords: list[str], main_text: str) -> str:
         if word_vector is not None:
             keyword_vectors.append(word_vector)
 
+        if word_vector is None:
+            print(keyword, "no")
+        else:
+            print(keyword, "exist")
+
     #웹의 각 word 점수 : 키워드 중 가장 유사한 키워드와의 유사도만을 사용
     word_scores = {}
     for word in extractKeywords(main_text):
+        for keyword in keywords:
+            if keyword == word:
+                sameCnt += 1
+
         word_vector = get_vector(word)
 
         if word_vector is not None:
@@ -59,10 +98,16 @@ def classifyLabel(keywords: list[str], main_text: str) -> str:
         if (score >= MODERATE_THRESHOLD):
             moderateCnt += 1
 
-    if strongCnt >= TARGET_STRONG_CNT:
+    total_valid_words = len(word_scores)
+    if total_valid_words == 0:
+        return "unrelated"
+    
+    if (sameCnt / total_valid_words) >= TARGET_SAME_RATIO:
         return "related"
-    if moderateCnt >= TARGET_MODERATE_CNT:
+    if (strongCnt / total_valid_words) >= TARGET_STRONG_RATIO:
         return "related"
+    #if (moderateCnt / total_valid_words) >= TARGET_MODERATE_RATIO:
+    #    return "related"
     return "unrelated"
 
 
