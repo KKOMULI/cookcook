@@ -24,6 +24,7 @@
   let lastWelcomeEntryId = null;
   let draftGoal = "";
   let draftKeywords = [];
+  let keywordPage = 0;
   let suggestedGoal = "";
   let suggesting = false;
   let draftSites = [];
@@ -38,6 +39,9 @@
   let pendingLauncherSaves = 0;
   let detailAnchor = null;
   let detailOffset = { x: 0, y: 0 };
+  let detailPosition = null;
+  let detailDrag = null;
+  let suppressDetailClick = false;
   let detailResizeObserver = null;
 
   const copy = {
@@ -112,7 +116,7 @@
 
   function mount() {
     launcherOffset = { x: 0, y: 0 }; launcherDrag = null;
-    detailOffset = { x: 0, y: 0 };
+    detailOffset = { x: 0, y: 0 }; detailDrag = null;
     detailResizeObserver?.disconnect();
     document.querySelectorAll("[data-cookcook-v3]").forEach(node => node.remove());
     host = document.createElement("div");
@@ -157,6 +161,22 @@
       .bowl-value{display:flex;align-items:center;justify-content:flex-end;gap:6px}.bowl-art{display:inline-block;width:35px;height:28px;background-position:center;background-repeat:no-repeat;background-size:contain}.design-cat{image-rendering:auto}.launcher-cat{height:126px;width:120px;background-size:contain;background-position:center bottom;transform-origin:center bottom}:host([data-mode="related"]) .launcher-cat{animation:chefWork 1.2s ease-in-out infinite}@keyframes chefWork{0%,100%{transform:rotate(-2deg) translateY(0)}50%{transform:rotate(2deg) translateY(-3px)}}
       .shell{font-size:19px;font-synthesis:none}.title{font-size:25px}.detail-heading h1{font-size:26px;letter-spacing:0}.detail-status{font-size:22px}.goal-text{font-size:24px;line-height:1.35}.detail-summary dt{font-size:18px}.detail-summary dd{font-size:29px}.detail-actions button{font-size:19px}.muted{font-size:16px}.count{font-size:15px}.record-head strong{font-size:20px}.record-stats{font-size:18px}.archive-pasta strong{font-size:22px}.pan-total{font-size:23px}.launcher-time{font-size:26px;font-synthesis:none}.warning-layer{font-family:"CookcookSaeum",system-ui,sans-serif;font-size:19px}.warning-layer strong{font-size:25px}.warning-layer small{font-size:17px}.bar button{font-family:system-ui,sans-serif}.result-feedback{font-size:17px}
       .launcher{touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}.launcher[data-dragging="true"]{cursor:grabbing}.launcher[data-dragging="true"] .launcher-cat{animation-play-state:paused}
+      .bar{touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}.bar img{-webkit-user-drag:none}.shell[data-dragging="true"] .bar{cursor:grabbing}
+      .bar .brand-home{grid-column:1;grid-row:1;min-width:0;justify-self:start;border-radius:5px}.bar .brand-home:active{cursor:grabbing}.brand-home .brand-label{pointer-events:none}
+      .shell[data-keywords="true"]{height:min(650px,calc(100dvh - 28px));display:flex;flex-direction:column;overflow:hidden}
+      .shell[data-keywords="true"] .bar,.shell[data-keywords="true"]::after{flex-shrink:0}.shell[data-keywords="true"] .bar-status{display:none}
+      .shell[data-keywords="true"] .body{flex:1;min-height:0;display:flex;padding:8px 20px}.shell[data-keywords="true"]::after{margin-top:4px}
+      [data-view="keywords"]{display:flex;flex-direction:column;gap:6px;width:100%;min-height:0}
+      [data-view="keywords"]>*{flex-shrink:0;margin:0}[data-view="keywords"] .title{font-size:23px;line-height:1.15}
+      .keyword-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}.keyword-heading .title{margin:0}.keyword-edit{border:0;background:transparent;color:var(--accent-ink);text-decoration:underline;text-underline-offset:3px;font-size:16px;min-height:28px;padding:2px 0;white-space:nowrap}
+      [data-view="keywords"] .confirmed-goal{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;line-height:1.2;font-size:17px}
+      [data-view="keywords"] .keyword-copy{font-size:16px;line-height:1.2}[data-view="keywords"] .muted{font-size:14px;line-height:1.2}
+      [data-view="keywords"] .keywords{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:5px}
+      .keywords .site{flex-shrink:0;margin:0;padding:5px 7px;font-size:17px;line-height:1.2}.keywords .site[hidden]{display:none!important}.keywords .site button{flex-shrink:0;min-width:28px;min-height:28px}
+      .keyword-pages{display:grid;grid-template-columns:32px 1fr 32px;align-items:center;gap:5px;font-size:15px;line-height:1.2;min-height:28px}.keyword-pages[hidden],.keyword-pages button[hidden]{display:none!important}.keyword-pages span{text-align:center;grid-column:2;grid-row:1}.keyword-pages button{display:grid;place-items:center;border:1px solid var(--border);border-radius:6px;background:var(--surface-alt);color:var(--brown);padding:3px;min-height:28px;grid-row:1}.keyword-pages button::before{content:"";display:block;width:8px;height:8px;border-top:2px solid currentColor;border-right:2px solid currentColor}.keyword-pages [data-keyword-page="-1"]{grid-column:1}.keyword-pages [data-keyword-page="-1"]::before{transform:translateX(2px) rotate(-135deg)}.keyword-pages [data-keyword-page="1"]{grid-column:3}.keyword-pages [data-keyword-page="1"]::before{transform:translateX(-2px) rotate(45deg)}
+      [data-view="keywords"] .row{align-items:stretch}[data-view="keywords"] .row input{min-height:36px;padding:5px 8px;font-size:17px}[data-view="keywords"] .row button{min-height:36px;margin:0;padding:4px 9px}
+      [data-view="keywords"] .error{font-size:15px;line-height:1.2}[data-view="keywords"] [data-local="confirm-keywords"]{margin:0;min-height:38px;padding:5px}
+      @media(max-height:520px){.shell[data-keywords="true"]{padding-top:12px}.shell[data-keywords="true"] .bar{padding-bottom:4px}.shell[data-keywords="true"] .brand-label{height:32px}[data-view="keywords"]{gap:4px}[data-view="keywords"] .keyword-copy{display:none}[data-view="keywords"] .confirmed-goal{-webkit-line-clamp:1}.keywords .site{font-size:15px;padding:3px 6px}}
       @media(prefers-reduced-motion:reduce){.launcher-cat{animation:none!important}}
       @media(prefers-reduced-motion:reduce){.runner{animation:none}.rain-noodle{display:none}}
     `;
@@ -166,8 +186,22 @@
     launcher.setAttribute("aria-label", "고양이를 눌러 상세 화면 열기");
     launcher.title = "클릭해서 열기 · 드래그해서 이동";
     const shell = document.createElement("section"); shell.className = "shell"; shell.setAttribute("aria-label", "cookcook"); shell.hidden = true;
-    shell.innerHTML = '<header class="bar"><img class="brand-label" alt="Cook Cook"><span class="bar-status" role="status" aria-live="polite">요리 준비 중</span><span class="bar-actions"><button type="button" class="bar-tool" data-header-archive data-local="archive" aria-label="오늘의 주방기록" title="오늘의 주방기록">◷</button><button type="button" class="bar-tool" data-header-settings data-local="settings" aria-label="설정" title="설정">⚙</button><span class="bar-divider" data-header-divider aria-hidden="true"></span><button type="button" data-action="hide" aria-label="접기" title="작게 접기">−</button><button type="button" data-action="close" aria-label="화면 닫기" title="화면만 닫기·기록은 계속">×</button></span></header><div class="body"></div>';
+    shell.innerHTML = '<header class="bar"><button type="button" class="brand-home" data-logo-home data-local="home" aria-label="메인 화면으로 돌아가기" title="클릭해서 메인 화면으로 · 드래그해서 이동"><img class="brand-label" alt="Cook Cook"></button><span class="bar-status" role="status" aria-live="polite">요리 준비 중</span><span class="bar-actions"><button type="button" class="bar-tool" data-header-archive data-local="archive" aria-label="오늘의 주방기록" title="오늘의 주방기록">◷</button><button type="button" class="bar-tool" data-header-settings data-local="settings" aria-label="설정" title="설정">⚙</button><span class="bar-divider" data-header-divider aria-hidden="true"></span><button type="button" data-action="hide" aria-label="접기" title="작게 접기">−</button><button type="button" data-action="close" aria-label="화면 닫기" title="화면만 닫기·기록은 계속">×</button></span></header><div class="body"></div>';
     shell.querySelector(".brand-label").src = designUrl("Title Design.png");
+    const handle = shell.querySelector(".bar");
+    handle.title = "드래그해서 영수증 이동";
+    handle.addEventListener("pointerdown", startDetailDrag);
+    handle.addEventListener("pointermove", moveDetailDrag);
+    handle.addEventListener("pointerup", finishDetailDrag);
+    handle.addEventListener("pointercancel", finishDetailDrag);
+    handle.addEventListener("lostpointercapture", finishDetailDrag);
+    handle.addEventListener("dragstart", event => event.preventDefault());
+    shell.addEventListener("pointerdown", () => { suppressDetailClick = false; }, true);
+    shell.addEventListener("click", event => {
+      if (suppressDetailClick && event.detail !== 0) {
+        suppressDetailClick = false; event.preventDefault(); event.stopImmediatePropagation();
+      }
+    }, true);
     const warning = document.createElement("div"); warning.className = "warning-layer"; warning.hidden = true;
     warning.addEventListener("click", event => {
       if (event.target.closest("[data-disable-warning]")) void runAction("disable-warning-banner");
@@ -200,7 +234,7 @@
     });
     window.addEventListener("resize", positionSurfaces);
     if (typeof ResizeObserver !== "undefined") {
-      detailResizeObserver = new ResizeObserver(positionDetail);
+      detailResizeObserver = new ResizeObserver(positionSurfaces);
       detailResizeObserver.observe(shell);
     }
     globalThis.cookcookFontReady?.then(positionSurfaces);
@@ -219,7 +253,7 @@
     const launcher = root?.querySelector(".launcher");
     if (!launcher || launcher.hidden || !launcherPosition || host?.style.display === "none") return;
     const rect = launcher.getBoundingClientRect();
-    // Keep the folded pet separate from the panel so refolding preserves its position.
+    // Apply the saved folded position, including receipt drag updates.
     const origin = { x: rect.left - launcherOffset.x, y: rect.top - launcherOffset.y };
     const clamp = (value, size, viewport) => Math.max(0, Math.min(value, Math.max(0, viewport - size)));
     launcherPosition = {
@@ -232,20 +266,72 @@
 
   function positionDetail() {
     const shell = root?.querySelector(".shell");
-    if (!shell || shell.hidden || !detailAnchor || host?.style.display === "none") return;
+    if (!shell || shell.hidden || (!detailAnchor && !detailPosition) || host?.style.display === "none") return;
     const rect = shell.getBoundingClientRect();
     const origin = { x: rect.left - detailOffset.x, y: rect.top - detailOffset.y };
     const clamp = (value, size, viewport) => {
       const margin = Math.min(8, Math.max(0, (viewport - size) / 2));
       return Math.max(margin, Math.min(value, viewport - size - margin));
     };
-    const left = clamp(detailAnchor.x - rect.width / 2, rect.width, innerWidth);
-    const top = clamp(detailAnchor.y - rect.height, rect.height, innerHeight);
+    const left = clamp(detailPosition ? detailPosition.x : detailAnchor.x - rect.width / 2, rect.width, innerWidth);
+    const top = clamp(detailPosition ? detailPosition.y : detailAnchor.y - rect.height, rect.height, innerHeight);
     detailOffset = { x: left - origin.x, y: top - origin.y };
     shell.style.transform = `translate(${detailOffset.x}px, ${detailOffset.y}px)`;
   }
 
-  function positionSurfaces() { positionLauncher(); positionDetail(); }
+  function positionSurfaces() { layoutKeywordPage(); positionLauncher(); positionDetail(); }
+
+  function startDetailDrag(event) {
+    if (event.button !== 0 || event.isPrimary === false || detailDrag) return;
+    suppressDetailClick = false;
+    if (event.target.closest("button,a,input,textarea,select,[contenteditable]") && !event.target.closest("[data-logo-home]")) return;
+    const rect = root.querySelector(".shell").getBoundingClientRect();
+    const launcher = root.querySelector(".launcher");
+    const wasHidden = launcher.hidden;
+    const originalStyle = launcher.style.cssText;
+    // Measure the folded cat without affecting receipt layout or painting it.
+    launcher.style.position = "fixed"; launcher.style.visibility = "hidden"; launcher.hidden = false;
+    const launcherSize = launcher.getBoundingClientRect();
+    launcher.hidden = wasHidden; launcher.style.cssText = originalStyle;
+    const captureTarget = event.target.closest("[data-logo-home]") || event.currentTarget;
+    detailDrag = { id: event.pointerId, captureTarget, x: event.clientX, y: event.clientY, left: rect.left, top: rect.top,
+      launcherWidth: launcherSize.width, launcherHeight: launcherSize.height, moved: false };
+    captureTarget.setPointerCapture(event.pointerId);
+    event.preventDefault(); event.stopPropagation();
+  }
+
+  function moveDetailDrag(event) {
+    if (!detailDrag || event.pointerId !== detailDrag.id) return;
+    const dx = event.clientX - detailDrag.x;
+    const dy = event.clientY - detailDrag.y;
+    if (!detailDrag.moved && Math.hypot(dx, dy) < 5) return;
+    detailDrag.moved = true;
+    root.querySelector(".shell").dataset.dragging = "true";
+    detailPosition = { x: detailDrag.left + dx, y: detailDrag.top + dy };
+    positionDetail();
+    // Use the visible position on subsequent layout changes and reopening.
+    const rect = root.querySelector(".shell").getBoundingClientRect();
+    detailPosition = { x: rect.left, y: rect.top };
+    // Fold back to the bottom center of the receipt's new location.
+    const clamp = (value, size, viewport) => Math.max(0, Math.min(value, Math.max(0, viewport - size)));
+    launcherPosition = {
+      x: clamp(rect.left + (rect.width - detailDrag.launcherWidth) / 2, detailDrag.launcherWidth, innerWidth),
+      y: clamp(rect.bottom - detailDrag.launcherHeight, detailDrag.launcherHeight, innerHeight),
+    };
+    event.preventDefault(); event.stopPropagation();
+  }
+
+  function finishDetailDrag(event) {
+    if (!detailDrag || (event && event.pointerId !== detailDrag.id)) return;
+    const { id, moved, captureTarget } = detailDrag;
+    detailDrag = null;
+    suppressDetailClick = moved;
+    const shell = root.querySelector(".shell");
+    delete shell.dataset.dragging;
+    if (captureTarget.hasPointerCapture(id)) captureTarget.releasePointerCapture(id);
+    if (moved && launcherPosition) void saveLauncherPosition({ ...launcherPosition });
+    event?.stopPropagation();
+  }
 
   function startLauncherDrag(event) {
     if (event.button !== 0 || event.isPrimary === false || launcherDrag) return;
@@ -263,6 +349,8 @@
     const dy = event.clientY - launcherDrag.y;
     if (!launcherDrag.moved && Math.hypot(dx, dy) < 5) return;
     launcherDrag.moved = true;
+    // A later cat drag should make the receipt reopen near that new location.
+    detailPosition = null;
     event.currentTarget.dataset.dragging = "true";
     launcherPosition = { x: launcherDrag.left + dx, y: launcherDrag.top + dy };
     positionLauncher();
@@ -309,10 +397,15 @@
     return node;
   }
   function body() { return root.querySelector(".body"); }
-  function setBody(html) { body().innerHTML = html; }
+  function setBody(html) {
+    body().innerHTML = html;
+    root.querySelector(".shell").style.height = "";
+    root.querySelector(".shell").dataset.keywords = String(!!body().querySelector('[data-view="keywords"]'));
+  }
   function setError(message) {
     const node = body()?.querySelector(".error");
     if (node) node.textContent = message || "";
+    layoutKeywordPage();
   }
   function headerText() {
     if (state?.storageIssue) return "기록 확인이 필요해요";
@@ -352,21 +445,22 @@
   }
 
   function renderHelp(first = false) {
-    setBody(`<h1 class="title">함께 요리하자냥!</h1><ul class="help-rules"><li>집중 5분마다 파스타 1그릇이다냥.</li><li>딴짓 1분이면 도망간다냥. 날 잡아달라냥!</li><li>휴식 중엔 시간도 멈춘다냥.</li></ul><p class="error" role="alert"></p><button class="primary" data-local="${first ? "help-ack" : "back-settings"}">${first ? "시작하자냥" : "돌아가기"}</button>`);
+    setBody(`<h1 class="title">함께 요리하자냥!</h1><ul class="help-rules"><li>집중 5분마다 파스타 1그릇이다냥.</li><li>딴짓 1분이면 도망간다냥. 날 잡아달라냥!</li><li>휴식 중엔 시간도 멈춘다냥.</li></ul><p class="error" role="alert"></p>${first ? '<button class="primary" data-local="help-ack">시작하자냥</button>' : ''}`);
   }
 
   function renderGoal() {
     const current = body().querySelector('[data-view="goal"]');
     if (current) { updateCount(current.querySelector("textarea")); return; }
-    setBody(`<div data-view="goal"><h1 class="title">오늘은 무엇을 할까요?</h1><p class="copy">오늘 할 일을 한 문장으로 적어주세요.</p><form data-form="goal"><textarea id="sf-goal" placeholder="예) 성격 심리학에 대한 논문 찾아보기" rows="4" maxlength="100" autocapitalize="off" required></textarea><p class="count">0/100</p><p class="error" role="alert"></p><button class="primary" type="submit">다음 →</button><button type="button" class="secondary" data-local="back-help">소개로 돌아가기</button></form></div>`);
+    setBody(`<div data-view="goal"><h1 class="title">오늘은 무엇을 할까요?</h1><p class="copy">오늘 할 일을 한 문장으로 적어주세요.</p><form data-form="goal"><textarea id="sf-goal" placeholder="예) 성격 심리학에 대한 논문 찾아보기" rows="4" maxlength="100" autocapitalize="off" required></textarea><p class="count">0/100</p><p class="error" role="alert"></p><button class="primary" type="submit">다음 →</button></form></div>`);
     const input = body().querySelector("textarea"); input.value = draftGoal; updateCount(input); input.focus({ preventScroll: true });
   }
 
   function renderKeywords() {
     if (!body().querySelector('[data-view="keywords"]')) {
-      setBody('<div data-view="keywords"><h1 class="title">할 일과 키워드를 확인해주세요</h1><p class="copy confirmed-goal"></p><p class="copy">집중할 주제와 관련된 키워드를 추가하거나 삭제해주세요.</p><div class="keywords"></div><form data-form="keyword"><label for="sf-keyword">키워드 추가</label><div class="row"><input id="sf-keyword" maxlength="80" autocomplete="off"><button class="secondary" type="submit">추가</button></div></form><p class="muted">키워드는 1~12개, 각 40자까지 입력할 수 있어요.</p><p class="error" role="alert"></p><button class="primary" data-local="confirm-keywords">다음 →</button><button class="secondary" data-local="back-goal">할 일 수정하기</button></div>');
+      setBody('<div data-view="keywords"><div class="keyword-heading"><h1 class="title">키워드 확인</h1><button type="button" class="keyword-edit" data-local="edit-goal">할 일 수정</button></div><p class="copy confirmed-goal"></p><p class="copy keyword-copy">목표에 맞는 키워드를 확인해주세요.</p><div class="keywords"></div><nav class="keyword-pages" aria-label="키워드 목록 페이지"><button type="button" data-keyword-page="-1" aria-label="이전 키워드 목록" title="이전 키워드 목록"></button><span role="status" aria-live="polite"></span><button type="button" data-keyword-page="1" aria-label="다음 키워드 목록" title="다음 키워드 목록"></button></nav><form data-form="keyword"><div class="row"><input id="sf-keyword" aria-label="키워드 추가" placeholder="키워드 추가" maxlength="80" autocomplete="off"><button class="secondary" type="submit">추가</button></div></form><p class="muted">1~12개 · 각 40자까지</p><p class="error" role="alert"></p><button class="primary" data-local="confirm-keywords">다음 →</button></div>');
     }
     body().querySelector('.confirmed-goal').textContent = draftGoal;
+    body().querySelector('.confirmed-goal').title = draftGoal;
     const list = body().querySelector('.keywords');
     list.replaceChildren();
     draftKeywords.forEach((word, index) => {
@@ -377,6 +471,48 @@
       remove.setAttribute('aria-label', `${word} 키워드 삭제`);
       row.append(label, remove); list.append(row);
     });
+    layoutKeywordPage();
+  }
+
+  function layoutKeywordPage() {
+    const view = body()?.querySelector('[data-view="keywords"]');
+    if (!view) return;
+    const list = view.querySelector('.keywords');
+    const rows = [...list.children];
+    const pager = view.querySelector('.keyword-pages');
+    const shell = root.querySelector('.shell');
+    shell.style.height = "";
+    if (!list.clientHeight) return;
+    rows.forEach(row => { row.hidden = false; });
+    // Decide whether pagination is needed using the space without a pager.
+    // This prevents it appearing/disappearing repeatedly at the fit boundary.
+    pager.hidden = true;
+    const gap = parseFloat(getComputedStyle(list).gap) || 0;
+    const sizes = rows.map(row => row.getBoundingClientRect().height);
+    const total = sizes.reduce((sum, size) => sum + size, 0) + Math.max(0, rows.length - 1) * gap;
+    pager.hidden = total <= list.clientHeight;
+    if (pager.hidden) {
+      // Remove unused list space when everything fits on one page.
+      shell.style.height = `${Math.ceil(shell.getBoundingClientRect().height - list.clientHeight + total)}px`;
+    }
+    const available = list.clientHeight;
+    const pages = [[]]; let height = 0;
+    for (const [index, row] of rows.entries()) {
+      const size = sizes[index];
+      let page = pages[pages.length - 1];
+      if (page.length && height + gap + size > available) { pages.push([]); page = pages[pages.length - 1]; height = 0; }
+      height += (page.length ? gap : 0) + size;
+      page.push(row);
+    }
+    keywordPage = Math.max(0, Math.min(keywordPage, pages.length - 1));
+    const visible = new Set(pages[keywordPage]);
+    rows.forEach(row => { row.hidden = !visible.has(row); });
+    pager.querySelector('span').textContent = `${keywordPage + 1} / ${pages.length} 페이지 · ${rows.length}개`;
+    for (const [direction, unavailable] of [["-1", keywordPage === 0], ["1", keywordPage === pages.length - 1]]) {
+      const button = pager.querySelector(`[data-keyword-page="${direction}"]`);
+      button.hidden = unavailable;
+      button.disabled = unavailable;
+    }
   }
 
   function normalizeSite(raw) {
@@ -386,7 +522,7 @@
 
   function renderSites(settings = false) {
     if (body().querySelector('[data-view="sites"]')?.dataset.context !== (settings ? "settings" : "wizard")) {
-      setBody(`<div data-view="sites" data-context="${settings ? "settings" : "wizard"}"><h1 class="title">${settings ? "주방 설정" : "주의할 사이트"}</h1><p class="copy">주방장님이 자주 들르는 곳이 있나요?</p><div class="sites"></div><div class="row"><input id="sf-site" placeholder="youtube.com"><button class="secondary" data-local="add-site">추가</button></div><p class="muted">접속을 막지 않고 딴짓 시간으로 기록해요.</p>${settings ? "" : '<p class="muted keyword-note"></p>'}<p class="error" role="alert"></p>${settings ? '<button class="secondary" data-local="open-help">사용 방법 다시 보기 →</button><button class="primary" data-local="save-settings">저장하기</button><button class="secondary" data-local="back-main">돌아가기</button>' : '<button class="primary" data-local="start"></button><button class="secondary" data-local="back-keywords">키워드 확인으로 돌아가기</button>'}</div>`);
+      setBody(`<div data-view="sites" data-context="${settings ? "settings" : "wizard"}"><h1 class="title">${settings ? "주방 설정" : "주의할 사이트"}</h1><p class="copy">주방장님이 자주 들르는 곳이 있나요?</p><div class="sites"></div><div class="row"><input id="sf-site" placeholder="youtube.com"><button class="secondary" data-local="add-site">추가</button></div><p class="muted">접속을 막지 않고 딴짓 시간으로 기록해요.</p>${settings ? "" : '<p class="muted keyword-note"></p>'}<p class="error" role="alert"></p>${settings ? '<button class="secondary" data-local="open-help">사용 방법 다시 보기 →</button><button class="primary" data-local="save-settings">저장하기</button>' : '<button class="primary" data-local="start"></button>'}</div>`);
       if (settings) {
         const toggle = document.createElement("label");
         toggle.innerHTML = '<input id="sf-warning-banner" type="checkbox" style="width:auto;margin-right:6px;padding:0"> 딴짓 중 5분 간격 반복 알림 표시';
@@ -456,7 +592,7 @@
 
   function renderArchive() {
     const dashboard = state.dashboard;
-    if (!body().querySelector('[data-view="archive"]')) setBody('<section data-view="archive"><h1 class="title">오늘의 주방기록</h1><p class="muted archive-date"></p><div class="archive-pasta"><span class="archive-pasta-art"></span><strong></strong></div><dl class="summary"><dt>오늘 집중 시간</dt><dd data-total="focus"></dd><dt>오늘 딴짓 시간</dt><dd data-total="distracted"></dd><dt>완료한 할 일</dt><dd data-total="tasks"></dd></dl><div class="current-record"></div><div class="records"></div><p class="error" role="alert"></p><button class="secondary" data-local="back-main">돌아가기</button></section>');
+    if (!body().querySelector('[data-view="archive"]')) setBody('<section data-view="archive"><h1 class="title">오늘의 주방기록</h1><p class="muted archive-date"></p><div class="archive-pasta"><span class="archive-pasta-art"></span><strong></strong></div><dl class="summary"><dt>오늘 집중 시간</dt><dd data-total="focus"></dd><dt>오늘 딴짓 시간</dt><dd data-total="distracted"></dd><dt>완료한 할 일</dt><dd data-total="tasks"></dd></dl><div class="current-record"></div><div class="records"></div><p class="error" role="alert"></p></section>');
     body().querySelector('.archive-date').textContent = dashboard.date || new Date().toLocaleDateString('ko-KR');
     if (!body().querySelector('.archive-pasta-art').firstChild) body().querySelector('.archive-pasta-art').append(sprite('pasta', 0, 'food'));
     body().querySelector('.archive-pasta strong').textContent = `파스타 ${dashboard.bowls}그릇`;
@@ -603,7 +739,7 @@
     state = next;
     if (!host?.isConnected) mount();
     applyPageTheme();
-    if (!launcherDrag && !pendingLauncherSaves && state?.setup && Object.hasOwn(state.setup, "launcherPosition")) {
+    if (!launcherDrag && !detailDrag && !pendingLauncherSaves && state?.setup && Object.hasOwn(state.setup, "launcherPosition")) {
       launcherPosition = state.setup.launcherPosition ? { ...state.setup.launcherPosition } : null;
       if (!launcherPosition) {
         launcherOffset = { x: 0, y: 0 };
@@ -613,7 +749,7 @@
     host.dataset.mode = state?.session?.mode || "";
     const visible = !!state && !state.dismissed && state.active && !document.hidden && (state.running || state.completion || state.wizard);
     host.style.setProperty("display", visible ? "block" : "none", "important");
-    if (!visible) return;
+    if (!visible) { finishDetailDrag(); return; }
     const shell = root.querySelector(".shell");
     const launcher = root.querySelector(".launcher");
     shell.dataset.detail = String(state.running && screen === "main");
@@ -636,6 +772,7 @@
     miniCat.style.visibility = state.running && state.session.mode === "unrelated" && state.session.catState !== "home" ? "hidden" : "visible";
     launcher.setAttribute('aria-label', `${state.session?.modeText || 'cookcook'} · 상세 화면 열기`);
     shell.hidden = collapsed || state.completion?.phase === "run";
+    if (shell.hidden) finishDetailDrag();
     if (state.running) launcher.querySelector(".launcher-time").textContent = petDuration(state.session.mode === "unrelated" ? state.session.distractedMs : state.session.focusMs);
     else if (state.completion) launcher.querySelector(".launcher-time").textContent = `${state.completion.bowls}그릇`;
     else launcher.querySelector(".launcher-time").textContent = "설정";
@@ -714,7 +851,7 @@
       if (!word || [...word].length > 40) { setError("키워드를 1~40자로 입력해주세요."); return; }
       if (draftKeywords.some(value => value.toLocaleLowerCase() === word.toLocaleLowerCase())) { setError("이미 추가한 키워드예요."); return; }
       if (draftKeywords.length >= 12) { setError("키워드는 최대 12개까지 추가할 수 있어요."); return; }
-      draftKeywords.push(word); input.value = ""; renderKeywords(); setError(""); input.focus(); return;
+      draftKeywords.push(word); keywordPage = Infinity; input.value = ""; renderKeywords(); setError(""); input.focus({ preventScroll: true }); return;
     }
     if (event.target.dataset.form !== "goal" || suggesting) return;
     draftGoal = body().querySelector("#sf-goal").value.trim();
@@ -735,13 +872,15 @@
         if (seen.has(key)) return false;
         seen.add(key); return true;
       }).map(word => word.trim()).slice(0, 12);
-      suggestedGoal = requestedGoal;
+      keywordPage = 0; suggestedGoal = requestedGoal;
       wizardStep = "keywords"; render(next);
     } catch (error) { setError(error.message); }
     finally { suggesting = false; submit.disabled = false; submit.textContent = "다음 →"; }
   }
 
   async function handleClick(event) {
+    const keywordDirection = event.target.closest('[data-keyword-page]')?.dataset.keywordPage;
+    if (keywordDirection) { keywordPage += Number(keywordDirection); layoutKeywordPage(); return; }
     const action = event.target.closest("[data-action]")?.dataset.action;
     if (action) {
       if (action === "end" && !confirm("현재 할 일을 완료할까요? 기록은 즉시 저장됩니다.")) return;
@@ -770,11 +909,16 @@
     }
     const local = event.target.closest("[data-local]")?.dataset.local;
     if (!local) return;
-    if (local === "welcome-next") { wizardStep = state.setup.firstUseSeen ? "goal" : "help"; render(state); }
+    if (local === "home") {
+      const goalInput = body().querySelector("#sf-goal");
+      if (goalInput) draftGoal = goalInput.value;
+      screen = "main";
+      if (state.wizard) wizardStep = "welcome";
+      render(state);
+    }
+    else if (local === "welcome-next") { wizardStep = state.setup.firstUseSeen ? "goal" : "help"; render(state); }
     else if (local === "help-ack") { try { await control("ack-first-use"); wizardStep = "goal"; render(state); } catch (error) { setError(error.message); } }
-    else if (local === "back-help") { wizardStep = "help"; render(state); }
-    else if (local === "back-goal") { wizardStep = "goal"; render(state); }
-    else if (local === "back-keywords") { wizardStep = "keywords"; render(state); }
+    else if (local === "edit-goal") { screen = "main"; wizardStep = "goal"; render(state); }
     else if (local === "confirm-keywords") {
       if (!draftKeywords.length) { setError("키워드를 한 개 이상 추가해주세요."); return; }
       wizardStep = "sites"; render(state);
@@ -790,8 +934,6 @@
     } else if (local === "archive") { screen = "archive"; render(state); }
     else if (local === "settings") { screen = "settings"; draftSites = [...state.setup.cautionSites]; draftSitesInitialized = true; draftWarningBannerEnabled = state.setup.warningBannerEnabled !== false; render(state); }
     else if (local === "open-help") { screen = "help"; render(state); }
-    else if (local === "back-settings") { screen = "settings"; render(state); }
-    else if (local === "back-main") { screen = "main"; render(state); }
     else if (local === "save-settings") { try { await control("save-sites", { sites: draftSites, warningBannerEnabled: draftWarningBannerEnabled }); screen = "main"; render(state); } catch (error) { setError(error.message); } }
     else if (local === "share") {
       const result = state.completion;

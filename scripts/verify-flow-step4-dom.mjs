@@ -60,7 +60,7 @@ root.querySelector('[data-local="archive"]').click();assert.match(root.querySele
 assert.doesNotMatch(root.querySelector('.body').textContent,/오늘 시간에는|완료하면 기록|오후|전체 세션/);let deletePrompt='';window.confirm=message=>{deletePrompt=message;return false;};
 const actionsBefore=actions.length;root.querySelector('[data-delete-record]').click();assert.match(deletePrompt,/시간 합계는 남겨/);assert.equal(actions.length,actionsBefore,'cancelling legacy deletion sends no command');
 publish({...view,dashboard:{...view.dashboard,records:[{...result,preserveTimesOnDelete:false}]}});root.querySelector('[data-delete-record]').click();assert.match(deletePrompt,/집중·딴짓 시간을/);assert.doesNotMatch(deletePrompt,/남겨/);window.confirm=()=>true;
-root.querySelector('[data-local="back-main"]').click();assert.ok(root.querySelector('[data-view="result"]'));
+root.querySelector('[data-logo-home]').click();assert.ok(root.querySelector('[data-view="result"]'));
 root.querySelector('[data-action="new-task"]').click();await new Promise(r=>setTimeout(r,0));assert.equal(actions.at(-1),'new-task');assert.equal(view.dashboard.records.length,1);
 view.setup.firstUseSeen=true;publish({...view,wizard:true,completion:null,welcomeEntryId:'new-home'});assert.ok(root.querySelector('[data-view="welcome"]'));assert.equal(view.dashboard.records.length,1);root.querySelector('[data-local="welcome-next"]').click();assert.ok(root.querySelector('#sf-goal'),'returning user starts a new goal from welcome');
 view={...view,completion:{...result,sessionId:'zero',bowls:0}};publish(view);assert.ok(root.querySelector('.plate .design-cat'));assert.equal(root.querySelector('.result-note'),null);
