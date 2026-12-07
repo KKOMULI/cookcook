@@ -188,9 +188,18 @@ async function analyze(current) {
   try {
     const [snapshot] = await chrome.scripting.executeScript({ target: { tabId: current.tabId, documentIds: [current.documentId] }, files: ["snapshot.js"] });
     if (context !== current || current.controller.signal.aborted) return;
+    // A navigation or tab switch may occur while the snapshot is being read.
+    // Check again before transmitting any page text, not only after the response.
+    const tab = await foreground();
+    if (context !== current || current.controller.signal.aborted || !running(state) || state.session.pause) return;
+    if (!tab || tab.id !== current.tabId || tab.url !== current.url || tab.status === "loading"
+      || snapshot.documentId !== current.documentId || snapshot.result?.url !== current.url) {
+      await serial(() => refresh());
+      return;
+    }
     const mainText = snapshot.result?.main_text;
     if (typeof mainText !== "string" || !mainText.trim()) throw new Error("페이지 내용을 확인하기 어려워 미분류로 기록해요.");
-    const result = await postJson("/v1/classifications", { confirmed_keywords: state.session.keywords, main_text: mainText }, { signal: current.controller.signal });
+    const result = await postJson("/v1/classifications", { confirmed_keywords: state.session.keywords, main_text: mainText }, { signal: current.controller.signal, pageUrl: current.url });
     if (!result || !["related", "unrelated"].includes(result.label)) throw new Error("판정 결과를 확인하기 어려워 미분류로 기록해요.");
     await serial(async () => {
       if (context !== current || !running(state)) return;
@@ -204,6 +213,8 @@ async function analyze(current) {
   } catch (error) {
     await serial(async () => {
       if (context !== current || current.controller.signal.aborted || !running(state)) return;
+      const tab = await foreground();
+      if (!tab || tab.id !== current.tabId || tab.url !== current.url || tab.status === "loading") { await refresh(); return; }
       sample(); current.label = "unknown"; setMode(state, state.session.pause || "unknown");
       notice = error.message; checkpoint = { wall: Date.now(), mono: performance.now() }; await commit();
     });
@@ -213,7 +224,11 @@ async function analyze(current) {
 async function heartbeat(message, sender) {
   const surface = { tabId: sender.tab.id, documentId: sender.documentId, visible: message.visible };
   if (!running(state) || storageIssue) return view(false, surface);
-  if ((!context && performance.now() - lastRefreshMono >= 10000) || message.routeChanged) await refresh(!!message.routeChanged);
+  // Queued messages from a previous tab/document must not restart analysis.
+  const foregroundTab = await foreground();
+  if (!message.visible || !foregroundTab || foregroundTab.id !== sender.tab.id
+    || surfaces.get(sender.tab.id) !== sender.documentId) return view(false, surface);
+  if ((!context && performance.now() - lastRefreshMono >= 10000) || message.routeChanged) await refresh();
   if (context?.tabId !== sender.tab.id || context.documentId !== sender.documentId) return view(false, surface);
   const tab = await foreground();
   if (!tab || tab.id !== context.tabId || tab.url !== context.url || !message.visible || idle !== "active") {
@@ -326,7 +341,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 chrome.action.onClicked.addListener(tab => event(() => openOverlay(tab)));
 chrome.tabs.onActivated.addListener(() => event(async () => { if (running(state)) { state.hidden = true; await save(); } await refresh(); }));
 chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
-  if (tab.active && (change.url || change.status === "loading" || change.status === "complete")) event(() => refresh(!!change.url || change.status === "loading"));
+  if (!tab.active || !(change.url || change.status === "loading" || change.status === "complete")) return;
+  // Cancel the old document promptly. Queued URL/complete notifications can
+  // then share the current analysis instead of forcing duplicate requests.
+  if (context?.tabId === tabId && (change.status === "loading" || (change.url && change.url !== context.url))) {
+    sample(); invalidate();
+  }
+  event(() => refresh());
 });
 chrome.tabs.onRemoved.addListener(tabId => { surfaces.delete(tabId); if (activeUi?.tabId === tabId) activeUi = null; if (context?.tabId === tabId) event(() => refresh(true)); });
 chrome.windows.onFocusChanged.addListener(() => event(() => refresh()));
