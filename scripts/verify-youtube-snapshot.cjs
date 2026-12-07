@@ -51,6 +51,6 @@ async function capture(html, { url = 'https://www.youtube.com/watch?v=current', 
     '제목: 현재 영상 제목\n채널: 현재 채널\n설명: 설명');
   assert.equal((await capture('<main>일반 본문<input value="비밀"></main><aside>사이드바</aside>', {
     url: 'https://example.com/article',
-  })).main_text, '일반 본문');
+  })).main_text, '본문: 일반 본문');
   console.log('PASS YouTube field isolation, layout independence, loading, stale video, navigation, size limit, hidden/input exclusion and ordinary pages');
 })().catch(error => { console.error(error); process.exitCode = 1; });

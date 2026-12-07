@@ -1,10 +1,10 @@
 (async () => {
   const excluded = "input,textarea,select,button,option,script,style,noscript,iframe,[contenteditable]:not([contenteditable='false']),[role='textbox'],[role='searchbox'],[role='combobox'],[role='document'],.monaco-editor,.CodeMirror,.cm-editor,.ace_editor,[data-cookcook-overlay],[hidden],[aria-hidden='true']";
-  function safeText(root, limit) {
+  function safeText(root, limit, ignore = excluded) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
         const parent = node.parentElement;
-        if (!parent || parent.closest(excluded)) return NodeFilter.FILTER_REJECT;
+        if (!parent || parent.closest(ignore)) return NodeFilter.FILTER_REJECT;
         const style = getComputedStyle(parent);
         if (style.visibility === "hidden" || style.display === "none" || !parent.getClientRects().length) return NodeFilter.FILTER_REJECT;
         return NodeFilter.FILTER_ACCEPT;
@@ -48,9 +48,74 @@
     // Never fall back to body text: recommendations and comments live there.
     return { url: pageUrl, main_text: "" };
   }
-  const main = document.querySelector("main,article,[role='main']") || document.body;
+  const contentExcluded = `${excluded},nav,aside,footer,header,[role='navigation'],[role='banner'],[role='contentinfo'],[role='complementary'],.info-group,.byline,.article-info,.article-tools,.share,.social-share,.related,.related-articles,.related-zone,.writer-zone01,.recommend,.recommendations,.comments,#comments,[id^='ad-'],[class~='advertisement']`;
+  function pageTitle() {
+    // Publisher metadata also covers titles outside the article body container.
+    for (const selector of ['meta[property="og:title"]', 'meta[name="twitter:title"]', 'meta[name="title"]']) {
+      const title = document.querySelector(selector)?.content?.replace(/\s+/g, " ").trim();
+      if (title) return title.slice(0, 1000);
+    }
+    for (const selector of ['[itemprop~="headline"]', '#title_area', '#article-view .heading', '.tit_view', 'article h1', 'main h1', 'h1']) {
+      for (const node of document.querySelectorAll(selector)) {
+        const title = safeText(node, 1000);
+        if (title) return title;
+      }
+    }
+    return (document.title || "").replace(/\s+/g, " ").trim().slice(0, 1000);
+  }
+  function pageBody() {
+    const texts = new Map();
+    const read = node => {
+      if (!texts.has(node)) texts.set(node, safeText(node, 5000, contentExcluded));
+      return texts.get(node);
+    };
+    function best(nodes) {
+      let result = ""; let highest = -Infinity;
+      for (const node of nodes) {
+        if (node.closest(contentExcluded)) continue;
+        const text = read(node);
+        if (!text) continue;
+        const linkLength = [...node.querySelectorAll('a')].slice(0, 80)
+          .filter(link => !link.closest(contentExcluded))
+          .reduce((sum, link) => sum + link.textContent.trim().length, 0);
+        const paragraphs = Math.min(20, [...node.querySelectorAll('p')]
+          .filter(p => !p.closest(contentExcluded) && p.textContent.trim().length > 40).length);
+        const score = text.length + paragraphs * 80 - Math.min(text.length, linkLength) * 1.5
+          + (node.tagName === 'ARTICLE' ? 200 : 0);
+        if (score > highest) { highest = score; result = text; }
+      }
+      return result;
+    }
+    // Prefer explicit body markers over generic <article>: some publishers use
+    // the first <article> only for the reporter/date toolbar.
+    const marked = document.querySelectorAll('[itemprop~="articleBody"],#article-view-content-div,#dic_area,#articleBodyContents,#articeBody,#articleBody,#article-body,#newsEndContents,#newsContent,#harmonyContainer,.article-body,.article_body,.article-content,.article_content,.news-body,.news_body,.article_txt,.article-cont,.story-news,[data-testid="article-body"]');
+    const explicit = best([...marked].slice(0, 32));
+    if (explicit) return explicit;
+    const candidates = new Set([...document.querySelectorAll('main,article,[role="main"]')].slice(0, 32));
+    // Unknown layouts often wrap their paragraphs in ordinary divs. Compare
+    // those containers by text/paragraph content and discount link-heavy lists.
+    for (const paragraph of [...document.querySelectorAll('p')].slice(0, 200)) {
+      if (paragraph.closest(contentExcluded) || paragraph.textContent.trim().length < 40) continue;
+      let node = paragraph.parentElement;
+      for (let depth = 0; node && node !== document.body && depth < 3 && candidates.size < 64; depth++, node = node.parentElement) {
+        candidates.add(node);
+      }
+    }
+    return best(candidates) || (document.body ? read(document.body) : "");
+  }
+  const title = pageTitle();
+  let text = pageBody();
+  // A short loading placeholder is not a complete article. Give dynamic pages
+  // a bounded opportunity to populate, while retaining the navigation guard.
+  for (let attempt = 0; text.length < 80 && attempt < 6; attempt++) {
+    if (document.readyState === "complete" && text) break;
+    await new Promise(resolve => setTimeout(resolve, 250));
+    if (location.href !== pageUrl) return { url: pageUrl, main_text: "" };
+    text = pageBody();
+  }
+  const currentTitle = pageTitle() || title;
   return {
-    url: location.href,
-    main_text: main ? safeText(main, 5000) : "",
+    url: pageUrl,
+    main_text: [currentTitle ? `제목: ${currentTitle}` : "", text ? `본문: ${text}` : ""].filter(Boolean).join("\n").slice(0, 5000),
   };
 })();
