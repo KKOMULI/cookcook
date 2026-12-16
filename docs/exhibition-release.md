@@ -1,3 +1,25 @@
+# Docker 없는 Windows 실행 패키지
+
+Windows 10/11 64비트에서 Docker와 Python을 별도 설치하지 않고 실행하는 패키지입니다.
+완성 ZIP에는 Python, 분석 라이브러리·모델, Chrome 확장 프로그램과 체험 페이지가 포함됩니다.
+
+1. ZIP 전체를 노트북 폴더에 압축 해제합니다.
+2. 체험 시작.exe를 실행하고 이 창을 열어둡니다.
+3. 처음 한 번 Chrome 개발자 모드에서 dist/extension을 로드합니다.
+4. http://127.0.0.1:18000/demo/study 에서 cookcook 아이콘을 누릅니다.
+5. 목표는 컴퓨터 구조 공부, 주의 사이트는 localhost로 설정합니다.
+
+종료는 실행 창에서 Ctrl+C를 누르거나 창을 닫습니다.
+실행 오류는 패키지 폴더의 실행-오류.txt에 기록됩니다.
+이 패키지는 Windows 64비트용이며 현장 OS·실행 허용 여부는 확인이 필요합니다.
+Windows Smart App Control 등에서 분석 라이브러리 실행이 차단되는 환경도 확인됐습니다.
+이 경우 담당자에게 프로그램 실행 허용 여부를 확인합니다.
+
+빌드는 scripts/build-portable-windows.py, 실제 EXE/API 검사는 scripts/verify-portable-windows.py입니다.
+별도 Windows 검증 환경에서 성공한 ZIP만 배포합니다.
+
+아래는 Docker 사용이 가능한 PC를 위한 기존 방식입니다.
+
 # 전시장 PC 전용 실행 안내
 
 ## 준비물

@@ -40,7 +40,7 @@ def main():
         raise ValueError("API or monitor configuration changed; review packaging script")
     shared = shared.replace(original, "export const API_BASE = " + json.dumps(base) + ";")
     shared = shared.replace("const monitor = discoverMonitor();", "const monitor = Promise.resolve(null);")
-    shared = shared.replace("이 기기의 분석 서버에 연결할 수 없어요. 서버 실행 후 다시 시도해주세요.", "이 PC의 전시 서버에 연결할 수 없어요. Start-Exhibition.cmd를 실행해주세요.")
+    shared = shared.replace("이 기기의 분석 서버에 연결할 수 없어요. 서버 실행 후 다시 시도해주세요.", "이 PC의 전시 서버에 연결할 수 없어요. 체험 시작 프로그램을 실행해주세요.")
     files["shared.js"] = shared.encode()
     privacy = files["privacy.html"].decode()
     old = "이 기기의 개발용 서버 <code>http://127.0.0.1:8000</code>"
@@ -57,7 +57,7 @@ def main():
         "5. 일반 웹페이지에서 Chrome 툴바의 cookcook 아이콘을 누릅니다.\n\n"
         "설치 시 권한·데이터 안내를 확인해주세요.\n"
         f"목표와 활성 페이지 본문 일부는 다음 서버에서 분석합니다: {base}\n"
-        "같은 PC에서 Start-Exhibition.cmd로 Docker 서버를 시작한 뒤 체험합니다.\n"
+        "같은 PC에서 체험 시작 프로그램으로 전시 서버를 시작한 뒤 체험합니다.\n"
         "로컬 개발용 요청 모니터는 배포 파일에서 비활성화되어 있습니다.\n"
         "이 폴더를 삭제하거나 옮기면 확장 프로그램이 작동하지 않을 수 있습니다.\n"
         "제거: chrome://extensions 에서 cookcook의 삭제 버튼을 누릅니다.\n"

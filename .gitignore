@@ -16,6 +16,8 @@ __pycache__/
 !/scripts/package-extension.py
 !/scripts/verify-exhibition-idle.mjs
 !/scripts/verify-local-package.py
+!/scripts/build-portable-windows.py
+!/scripts/verify-portable-windows.py
 /backend/tests/
 /backend/README.md
 /assets/

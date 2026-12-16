@@ -21,7 +21,7 @@ with zipfile.ZipFile(output) as archive:
     session = archive.read("session.js").decode()
     for setting in ("FOCUS_INTERVAL_MS = 60000", "WARNING_INTERVAL_MS = 30000", "EXHIBITION_IDLE_SECONDS = 300"):
         assert setting in session
-    assert "Start-Exhibition.cmd" in archive.read("INSTALL.txt").decode()
+    assert "전시 서버" in archive.read("INSTALL.txt").decode()
     for name in archive.namelist():
         if name.endswith(".js"):
             subprocess.run(["node", "--input-type=module", "--check"], input=archive.read(name), check=True)
