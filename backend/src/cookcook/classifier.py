@@ -8,7 +8,7 @@ import re
 
 
 #Kiwi 객체 생성
-kiwi = Kiwi()
+kiwi = Kiwi(num_workers=1)
 
 #문장을 단어들로 추출
 def extractKeywords(goal: str) -> list[str]:
