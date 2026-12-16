@@ -27,3 +27,7 @@ def extract_keywords(request: GoalKeywordRequest) -> GoalKeywordResponse:
 def classify_label(request: ClassificationRequest) -> ClassificationResponse:
     classified_label = classifyLabel(request.confirmed_keywords, request.main_text)
     return ClassificationResponse(label=classified_label)
+
+@app.get("/health")
+def health() -> dict[str, str]:
+    return {"status": "ok"}

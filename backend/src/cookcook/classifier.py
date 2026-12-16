@@ -71,10 +71,6 @@ def classifyLabel(keywords: list[str], main_text: str) -> str:
         if word_vector is not None:
             keyword_vectors.append(word_vector)
 
-        if word_vector is None:
-            print(keyword, "no")
-        else:
-            print(keyword, "exist")
 
     #웹의 각 word 점수 : 키워드 중 가장 유사한 키워드와의 유사도만을 사용
     word_scores = {}
