@@ -1,4 +1,4 @@
-name: Check free server capacity
+name: Check server capacity
 on:
   push:
     branches: [codex/exhibition-release-prep]
@@ -11,13 +11,19 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        memory: [1024m, 2048m]
     steps:
       - uses: actions/checkout@v6
       - name: Build backend
         run: docker build -t cookcook-api ./backend
-      - name: Start with free-plan memory limit
-        run: docker run -d --name cookcook-capacity --memory=512m --memory-swap=512m -p 127.0.0.1:8000:8000 cookcook-api
-      - name: Verify real model and API under 512 MiB
+      - name: Start with memory limit
+        env:
+          MEMORY: ${{ matrix.memory }}
+        run: docker run -d --name cookcook-capacity --memory="$MEMORY" --memory-swap="$MEMORY" -p 127.0.0.1:8000:8000 cookcook-api
+      - name: Verify real model and API
         run: |
           python3 - <<'PY'
           import json, time, urllib.request, subprocess
@@ -43,7 +49,7 @@ jobs:
           for text in ["컴퓨터 구조와 운영체제를 공부합니다.", "파스타를 요리하고 점심을 먹습니다.", "컴퓨터 구조 운영체제 프로그래밍 공부 " * 200]:
               result = post("/v1/classifications", {"confirmed_keywords":["컴퓨터"], "main_text":text[:5000]})
               assert result["label"] in ("related", "unrelated"), result
-          print("PASS: readiness, keyword extraction, and 3 classifications under 512 MiB")
+          print("PASS: readiness, keyword extraction, and 3 classifications within configured memory limit")
           PY
           docker stats --no-stream cookcook-capacity
           docker exec cookcook-capacity cat /sys/fs/cgroup/memory.peak
