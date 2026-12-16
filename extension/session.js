@@ -5,7 +5,11 @@ export const MIGRATION_BACKUP_KEY = "cookcookBeforeV4";
 export const RUN_DURATION = 5000;
 export const CELEBRATE_DURATION = 1500;
 export const FIVE_MINUTES = 300000;
-export const DISTRACTION_GRACE = 60000;
+// Exhibition timing; keep the legacy interval for saved records.
+export const FOCUS_INTERVAL_MS = 60000;
+export const WARNING_INTERVAL_MS = 30000;
+export const DISTRACTION_GRACE = 30000;
+export const EXHIBITION_IDLE_SECONDS = 300;
 export const MAX_GAP = 5000;
 export const MODES = {
   checking: "페이지를 조용히 확인하고 있어요", related: "집중 중", unrelated: "딴짓 중",
@@ -17,6 +21,7 @@ export const MODES = {
 
 const nonnegative = value => Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER;
 const integer = value => nonnegative(value) && Number.isSafeInteger(value);
+const focusInterval = value => value.focusIntervalMs ?? FIVE_MINUTES;
 
 export function validLauncherPosition(position) {
   return position === null || (!!position && typeof position === "object" && !Array.isArray(position)
@@ -77,7 +82,8 @@ export function hasCompleteDailyTimes(record) {
 function validRecord(record) {
   return !!record && typeof record.sessionId === "string" && validGoal(record.goal)
     && ["completedAt", "focusMs", "distractedMs", "breakMs", "unknownMs"].every(key => nonnegative(record[key]))
-    && integer(record.bowls) && (record.dailyTimes === undefined || validDailyTimes(record.dailyTimes));
+    && integer(record.bowls) && integer(focusInterval(record)) && focusInterval(record) > 0
+    && (record.dailyTimes === undefined || validDailyTimes(record.dailyTimes));
 }
 
 function validStats(stats) {
@@ -101,7 +107,8 @@ function validSession(session) {
     && Object.hasOwn(MODES, session.mode) && [null, "paused", "break"].includes(session.pause)
     && ["focusMs", "roundMs", "distractedMs", "breakMs", "unknownMs"].every(key => nonnegative(session[key]))
     && ["panCount", "focusAwards", "roundLosses", "lossSerial", "warningCount"].every(key => integer(session[key]))
-    && session.focusAwards === Math.floor(session.focusMs / FIVE_MINUTES)
+    && integer(focusInterval(session)) && focusInterval(session) > 0
+    && session.focusAwards === Math.floor(session.focusMs / focusInterval(session))
     && session.panCount <= session.focusAwards && session.distractedMs >= session.roundMs
     && Array.isArray(session.pendingLosses) && session.pendingLosses.every(validLoss)
     && new Set(session.pendingLosses.map(loss => loss.id)).size === session.pendingLosses.length
@@ -123,7 +130,7 @@ function normalizeMadeBowls(state) {
     if (!stats || !Array.isArray(stats.records)) return;
     let correction = 0;
     for (const record of stats.records) {
-      const bowls = Math.floor(record.focusMs / FIVE_MINUTES);
+      const bowls = Math.floor(record.focusMs / focusInterval(record));
       correction += bowls - record.bowls;
       record.bowls = bowls;
     }
@@ -131,7 +138,7 @@ function normalizeMadeBowls(state) {
   };
   normalizeStats(state.day);
   Object.values(state.archive || {}).forEach(normalizeStats);
-  if (state.lastResult) state.lastResult.bowls = Math.floor(state.lastResult.focusMs / FIVE_MINUTES);
+  if (state.lastResult) state.lastResult.bowls = Math.floor(state.lastResult.focusMs / focusInterval(state.lastResult));
 }
 
 export function validState(state) {
@@ -159,11 +166,23 @@ function rollDay(state, now) {
 }
 
 function warningCountAt(ms) {
-  return ms < DISTRACTION_GRACE ? 0 : 1 + Math.floor((ms - DISTRACTION_GRACE) / FIVE_MINUTES);
+  return ms < DISTRACTION_GRACE ? 0 : 1 + Math.floor((ms - DISTRACTION_GRACE) / WARNING_INTERVAL_MS);
 }
 
 function nextWarningForCount(count) {
-  return DISTRACTION_GRACE + count * FIVE_MINUTES;
+  return DISTRACTION_GRACE + count * WARNING_INTERVAL_MS;
+}
+
+function applyTestTiming(session) {
+  if (!session || session.endedAt !== null || session.timingProfile === 'quick-test-v1') return;
+  const awards = Math.floor(session.focusMs / FOCUS_INTERVAL_MS);
+  session.panCount = Math.max(0, session.panCount + awards - session.focusAwards);
+  session.focusAwards = awards;
+  session.focusIntervalMs = FOCUS_INTERVAL_MS;
+  session.timingProfile = 'quick-test-v1';
+  session.warningCount = warningCountAt(session.roundMs);
+  session.nextWarningMs = nextWarningForCount(session.warningCount);
+  session.catState = session.roundMs >= DISTRACTION_GRACE ? 'runaway' : 'home';
 }
 
 function upgradeDistraction(session) {
@@ -221,6 +240,7 @@ export function migrateState(saved, now = Date.now()) {
     normalizeMadeBowls(current);
     if (!validState(current)) throw new Error("저장한 기록의 일부가 없거나 손상되어 읽을 수 없어요. 기존 데이터는 보존했어요.");
     upgradeDistraction(current.session);
+    applyTestTiming(current.session);
     return current;
   }
   if (!saved || ![2, 3].includes(saved.version)) throw new Error("이전 기록을 읽을 수 없어요. 기존 데이터는 보존했어요.");
@@ -254,6 +274,7 @@ export function migrateState(saved, now = Date.now()) {
     };
   }
   upgradeDistraction(state.session);
+  applyTestTiming(state.session);
   state.migrationNotice = "이전 버전의 확인 가능한 시간과 그릇 수를 보존했어요. 새 사용 안내와 주의 사이트 설정을 한 번 확인해주세요.";
   rollDay(state, now);
   if (!validState(state)) throw new Error("이전 기록 변환을 확인할 수 없어요. 원본을 보존했어요.");
@@ -262,6 +283,18 @@ export function migrateState(saved, now = Date.now()) {
 
 export function running(state) { return !!state.session && state.session.endedAt === null; }
 export function setFirstUseSeen(state) { state.setup.firstUseSeen = true; }
+
+// Return the next visitor to onboarding without deleting completed records.
+export function resetExhibition(state) {
+  state.session = null;
+  state.lastResult = null;
+  state.setup.firstUseSeen = false;
+  state.setup.launcherPosition = null;
+  state.wizardOpen = true;
+  state.hidden = false;
+  state.dismissed = false;
+  state.migrationNotice = "";
+}
 
 export function setCautionSites(state, values) {
   const normalized = [...new Set(values.map(normalizeDomain).filter(Boolean))];
@@ -280,7 +313,7 @@ export function startSession(state, goal, keywords, automaticOrNow, nowOrId, idM
   state.session = {
     id, goal: goal.trim(), keywords: keywords.map(word => word.trim()), cautionSites: [...state.setup.cautionSites],
     dailyTimes: {}, startedAt: now, endedAt: null, focusMs: 0, roundMs: 0, distractedMs: 0, breakMs: 0, unknownMs: 0,
-    panCount: 0, focusAwards: 0, roundLosses: 0, lossSerial: 0, pendingLosses: [],
+    panCount: 0, focusAwards: 0, focusIntervalMs: FOCUS_INTERVAL_MS, timingProfile: 'quick-test-v1', roundLosses: 0, lossSerial: 0, pendingLosses: [],
     mode: "checking", pause: null, warningCount: 0, warningUntil: 0, nextWarningMs: DISTRACTION_GRACE, distractionPolicy: 2, catState: "home",
   };
 }
@@ -326,7 +359,7 @@ export function advance(state, from, to, monotonicElapsed) {
   const fields = modeFields[session.mode];
   if (fields) { session[fields[0]] += elapsed; addDailyInterval(state, fields[1], from, to, elapsed); }
   if (session.mode === "related") {
-    const awards = Math.floor(session.focusMs / FIVE_MINUTES);
+    const awards = Math.floor(session.focusMs / focusInterval(session));
     session.panCount += awards - session.focusAwards;
     session.focusAwards = awards;
   } else if (session.mode === "unrelated") {
@@ -356,7 +389,8 @@ export function requestCompletion(state, now = Date.now()) {
   const result = {
     sessionId: session.id, goal: session.goal, date: dayKey(now), endedAt: now, completedAt: now,
     focusMs: session.focusMs, distractedMs: session.distractedMs, breakMs: session.breakMs, unknownMs: session.unknownMs,
-    bowls: Math.floor(session.focusMs / FIVE_MINUTES), runUntil: now + RUN_DURATION, dropUntil: now + RUN_DURATION + CELEBRATE_DURATION,
+    focusIntervalMs: focusInterval(session),
+    bowls: Math.floor(session.focusMs / focusInterval(session)), runUntil: now + RUN_DURATION, dropUntil: now + RUN_DURATION + CELEBRATE_DURATION,
   };
   if (session.dailyTimes) result.dailyTimes = structuredClone(session.dailyTimes);
   state.lastResult = result;

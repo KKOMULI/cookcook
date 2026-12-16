@@ -1,6 +1,6 @@
 import { postJson, supportedUrl, matchesDomain } from "./shared.js";
 import {
-  STORAGE_KEY, MIGRATION_BACKUP_KEY, freshState, migrateState, running, startSession, setMode, advance,
+  STORAGE_KEY, MIGRATION_BACKUP_KEY, FOCUS_INTERVAL_MS, EXHIBITION_IDLE_SECONDS, resetExhibition, freshState, migrateState, running, startSession, setMode, advance,
   setLauncherPosition, hasCompleteDailyTimes, interactWithCat, finishLoss, recover, MODES, todaySummary, completionView, requestCompletion, deleteTodayRecord, setFirstUseSeen, setCautionSites,
 } from "./session.js";
 
@@ -10,6 +10,8 @@ let notice = "";
 let context = null;
 let checkpoint = null;
 let idle = "active";
+let resetWhileIdle = false;
+const LOCK_RESET_ALARM = "cookcook-exhibition-lock-reset";
 let activeUi = null;
 let wizardOpen = false;
 let welcomeEntryId = null;
@@ -29,6 +31,7 @@ const ready = (async () => {
       if (saved !== undefined && stored[MIGRATION_BACKUP_KEY] === undefined) update[MIGRATION_BACKUP_KEY] = saved;
       await chrome.storage.local.set(update);
     }
+    chrome.idle.setDetectionInterval(EXHIBITION_IDLE_SECONDS);
     idle = await idleState();
     if (!await chrome.alarms.get("cookcook-v3-recover")) await chrome.alarms.create("cookcook-v3-recover", { periodInMinutes: 1 });
   } catch {
@@ -43,7 +46,38 @@ function serial(task) {
   return result;
 }
 function event(task) { serial(task).catch(() => {}); }
-function idleState() { return new Promise(resolve => chrome.idle.queryState(60, value => resolve(value === "locked" ? "locked" : "active"))); }
+function idleState() { return new Promise(resolve => chrome.idle.queryState(EXHIBITION_IDLE_SECONDS, resolve)); }
+
+async function resetIdleExhibition() {
+  if (storageIssue || resetWhileIdle) return;
+  if (!state.session && !state.lastResult && !wizardOpen && !state.setup.firstUseSeen) {
+    resetWhileIdle = true;
+    return;
+  }
+  invalidate();
+  resetExhibition(state);
+  wizardOpen = true;
+  welcomeEntryId = crypto.randomUUID();
+  notice = "";
+  await commit();
+  resetWhileIdle = true;
+}
+
+async function checkExhibitionIdle() {
+  idle = await idleState();
+  if (idle === "active") {
+    resetWhileIdle = false;
+    await chrome.alarms.clear(LOCK_RESET_ALARM);
+  } else if (idle === "idle") {
+    await resetIdleExhibition();
+    return true;
+  } else if (!resetWhileIdle && !await chrome.alarms.get(LOCK_RESET_ALARM)) {
+    // queryState reports only "locked", not the last input time. Allow five
+    // minutes after lock; an unlock/input cancels this persisted alarm.
+    await chrome.alarms.create(LOCK_RESET_ALARM, { delayInMinutes: EXHIBITION_IDLE_SECONDS / 60 });
+  }
+  return false;
+}
 
 function sample() {
   const point = { wall: Date.now(), mono: performance.now() };
@@ -90,6 +124,8 @@ async function restoreActiveSurface(sender) {
 
 function view(full = false, surface = null) {
   const session = state.session;
+  const cookingInterval = session?.focusIntervalMs || FOCUS_INTERVAL_MS;
+  const cookingProgress = (session?.focusMs || 0) % cookingInterval / cookingInterval;
   const today = todaySummary(state);
   const completion = completionView(state);
   const active = isActiveSurface(surface) && surface?.visible !== false;
@@ -109,7 +145,7 @@ function view(full = false, surface = null) {
       warningUntil: session.mode === "unrelated" ? session.warningUntil : 0,
       catState: session.catState, warningCount: session.warningCount,
       warningLevel: Math.min(Math.max(session.warningCount, 1), 4),
-      cookingPhase: session.focusMs % 300000 < 120000 ? "prep" : session.focusMs % 300000 < 270000 ? "stir" : "finish",
+      cookingPhase: cookingProgress < .4 ? "prep" : cookingProgress < .9 ? "stir" : "finish",
     },
   };
 }
@@ -145,10 +181,10 @@ async function openOverlay(tab) {
 }
 
 async function refresh(force = false) {
+  if (await checkExhibitionIdle()) return;
   if (storageIssue || !running(state)) { await publish(); return; }
   const point = sample();
   lastRefreshMono = point.mono;
-  idle = await idleState();
   const tab = await foreground();
   if (idle !== "active" || !tab) {
     invalidate(); setMode(state, idle !== "active" ? "idle" : "away"); await commit(); return;
@@ -352,7 +388,13 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
 chrome.tabs.onRemoved.addListener(tabId => { surfaces.delete(tabId); if (activeUi?.tabId === tabId) activeUi = null; if (context?.tabId === tabId) event(() => refresh(true)); });
 chrome.windows.onFocusChanged.addListener(() => event(() => refresh()));
 chrome.idle.onStateChanged.addListener(() => event(() => refresh()));
-chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === "cookcook-v3-recover") event(() => refresh()); });
+chrome.alarms.onAlarm.addListener(alarm => {
+  if (alarm.name === "cookcook-v3-recover") event(() => refresh());
+  if (alarm.name === LOCK_RESET_ALARM) event(async () => {
+    idle = await idleState();
+    if (idle !== "active") await resetIdleExhibition();
+  });
+});
 chrome.runtime.onStartup.addListener(() => event(() => refresh(true)));
 chrome.runtime.onInstalled.addListener(details => { if (details.reason === "install") void chrome.runtime.openOptionsPage(); event(() => refresh(true)); });
 event(() => refresh(true));

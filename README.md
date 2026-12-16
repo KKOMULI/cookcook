@@ -137,4 +137,4 @@ cookcook/
 
 ## 과제전 배포
 
-공개 분석 서버 준비, 배포 ZIP 생성과 다운로드 링크 발행 절차는 [과제전 배포 안내](docs/exhibition-release.md)를 참고하세요.
+전시장 PC에서 무료 서버를 시작·종료하고 관람객용 다운로드 링크를 만드는 절차는 [과제전 배포 안내](docs/exhibition-release.md)를 참고하세요.

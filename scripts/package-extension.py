@@ -41,7 +41,7 @@ def main():
     manifest = json.loads(files["manifest.json"])
     if manifest.get("manifest_version") != 3:
         raise ValueError("Expected a Manifest V3 extension")
-    manifest["name"] = "cookcook"
+    manifest["name"] = "cookcook 과제전 체험판"
     manifest["host_permissions"] = [
         value for value in manifest["host_permissions"]
         if "127.0.0.1" not in value and "localhost" not in value
@@ -61,6 +61,8 @@ def main():
     if privacy.count(old) != 1:
         raise ValueError("Privacy notice changed; review packaging script")
     privacy = privacy.replace(old, "전시 체험용 분석 서버 <code>" + html.escape(base) + "</code>")
+    if host.endswith(".trycloudflare.com"):
+        privacy = privacy.replace("</main>", "<p>전시장 PC와의 연결은 Cloudflare 터널을 통해 전달됩니다.</p></main>")
     files["privacy.html"] = privacy.encode()
     files["INSTALL.txt"] = (
         "cookcook 전시 체험판\n\n"
