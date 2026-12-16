@@ -1,0 +1,58 @@
+name: Build and verify portable Windows package
+on:
+  push:
+    branches: [codex/exhibition-release-prep]
+    paths:
+      - portable/**
+      - backend/**
+      - extension/**
+      - scripts/build-portable-windows.py
+      - scripts/verify-portable-windows.py
+      - scripts/package-extension.py
+      - .github/workflows/build-portable-windows.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Build app-local runtime and executable
+        run: python scripts/build-portable-windows.py
+      - name: Verify real executable without Docker
+        run: python scripts/verify-portable-windows.py
+      - name: Archive verified portable package
+        shell: python
+        run: |
+          from pathlib import Path
+          import hashlib,zipfile
+          stage=Path('dist/cookcook-portable')
+          output=Path('dist/cookcook-portable-windows-x64.zip')
+          with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED,compresslevel=3) as archive:
+              for path in sorted(stage.rglob('*')):
+                  if path.is_file() and '__pycache__' not in path.parts and path.name != '실행-오류.txt':
+                      archive.write(path,'cookcook-portable/'+path.relative_to(stage).as_posix())
+          with zipfile.ZipFile(output) as archive:
+              assert archive.testzip() is None
+          output.with_suffix('.zip.sha256').write_text(hashlib.sha256(output.read_bytes()).hexdigest()+'  '+output.name+'\n',encoding='utf-8')
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cookcook-portable-windows
+          path: |
+            dist/cookcook-portable-windows-x64.zip
+            dist/cookcook-portable-windows-x64.zip.sha256
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: portable-diagnostics
+          path: |
+            dist/portable-run-*.log
+            dist/cookcook-portable/실행-오류.txt

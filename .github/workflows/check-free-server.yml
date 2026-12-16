@@ -1,0 +1,60 @@
+name: Check server capacity
+on:
+  push:
+    branches: [codex/exhibition-release-prep]
+    paths:
+      - backend/**
+      - .github/workflows/check-free-server.yml
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        memory: [1024m, 2048m]
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build backend
+        run: docker build -t cookcook-api ./backend
+      - name: Start with memory limit
+        env:
+          MEMORY: ${{ matrix.memory }}
+        run: docker run -d --name cookcook-capacity --memory="$MEMORY" --memory-swap="$MEMORY" -p 127.0.0.1:8000:8000 cookcook-api
+      - name: Verify real model and API
+        run: |
+          python3 - <<'PY'
+          import json, time, urllib.request, subprocess
+          base = "http://127.0.0.1:8000"
+          for _ in range(120):
+              try:
+                  with urllib.request.urlopen(base + "/health", timeout=3) as r:
+                      assert json.load(r)["status"] == "ok"
+                  break
+              except Exception:
+                  status = subprocess.check_output(["docker", "inspect", "--format", "{{.State.Running}}", "cookcook-capacity"], text=True).strip()
+                  if status != "true":
+                      raise RuntimeError("Server exited before readiness")
+                  time.sleep(2)
+          else:
+              raise RuntimeError("Server readiness timeout")
+          def post(path, body):
+              request = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers={"Content-Type":"application/json"})
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  return json.load(response)
+          keywords = post("/v1/goals/keywords", {"goal":"컴퓨터 구조 공부"})["keywords"]
+          assert isinstance(keywords, list) and keywords
+          for text in ["컴퓨터 구조와 운영체제를 공부합니다.", "파스타를 요리하고 점심을 먹습니다.", "컴퓨터 구조 운영체제 프로그래밍 공부 " * 200]:
+              result = post("/v1/classifications", {"confirmed_keywords":["컴퓨터"], "main_text":text[:5000]})
+              assert result["label"] in ("related", "unrelated"), result
+          print("PASS: readiness, keyword extraction, and 3 classifications within configured memory limit")
+          PY
+          docker stats --no-stream cookcook-capacity
+          docker exec cookcook-capacity cat /sys/fs/cgroup/memory.peak
+      - name: Diagnostics
+        if: always()
+        run: |
+          docker logs cookcook-capacity || true
+          docker inspect --format '{{json .State}}' cookcook-capacity || true

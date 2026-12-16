@@ -1,0 +1,29 @@
+name: Check exhibition behavior
+on:
+  push:
+    branches: [codex/exhibition-release-prep]
+    paths:
+      - extension/**
+      - scripts/verify-local-package.py
+      - scripts/package-extension.py
+      - scripts/verify-exhibition-idle.mjs
+      - scripts/verify-flow-step5-session.mjs
+      - .github/workflows/check-exhibition.yml
+  pull_request:
+    paths:
+      - extension/**
+      - scripts/verify-local-package.py
+      - scripts/package-extension.py
+      - scripts/verify-exhibition-idle.mjs
+      - scripts/verify-flow-step5-session.mjs
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - run: node scripts/verify-exhibition-idle.mjs
+      - run: node scripts/verify-flow-step5-session.mjs
+      - run: python3 scripts/verify-local-package.py

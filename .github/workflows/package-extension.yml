@@ -1,0 +1,25 @@
+name: Package local exhibition extension
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build local exhibition package
+        run: python3 scripts/package-extension.py
+      - name: Check packaged JavaScript syntax
+        run: |
+          mkdir -p /tmp/cookcook-package
+          unzip -q dist/cookcook-extension.zip -d /tmp/cookcook-package
+          find /tmp/cookcook-package -name '*.js' -print0 | while IFS= read -r -d '' file; do
+            node --input-type=module --check < "$file"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cookcook-local-exhibition
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30

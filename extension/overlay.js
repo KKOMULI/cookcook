@@ -445,7 +445,7 @@
   }
 
   function renderHelp(first = false) {
-    setBody(`<h1 class="title">함께 요리하자냥!</h1><ul class="help-rules"><li>집중 5분마다 파스타 1그릇이다냥.</li><li>딴짓 1분이면 도망간다냥. 날 잡아달라냥!</li><li>휴식 중엔 시간도 멈춘다냥.</li></ul><p class="error" role="alert"></p>${first ? '<button class="primary" data-local="help-ack">시작하자냥</button>' : ''}`);
+    setBody(`<h1 class="title">함께 요리하자냥!</h1><ul class="help-rules"><li>집중 1분마다 파스타 1그릇이다냥.</li><li>딴짓 30초면 도망간다냥. 날 잡아달라냥!</li><li>휴식 중엔 시간도 멈춘다냥.</li></ul><p class="error" role="alert"></p>${first ? '<button class="primary" data-local="help-ack">시작하자냥</button>' : ''}`);
   }
 
   function renderGoal() {
@@ -525,7 +525,7 @@
       setBody(`<div data-view="sites" data-context="${settings ? "settings" : "wizard"}"><h1 class="title">${settings ? "주방 설정" : "주의할 사이트"}</h1><p class="copy">주방장님이 자주 들르는 곳이 있나요?</p><div class="sites"></div><div class="row"><input id="sf-site" placeholder="youtube.com"><button class="secondary" data-local="add-site">추가</button></div><p class="muted">접속을 막지 않고 딴짓 시간으로 기록해요.</p>${settings ? "" : '<p class="muted keyword-note"></p>'}<p class="error" role="alert"></p>${settings ? '<button class="secondary" data-local="open-help">사용 방법 다시 보기 →</button><button class="primary" data-local="save-settings">저장하기</button>' : '<button class="primary" data-local="start"></button>'}</div>`);
       if (settings) {
         const toggle = document.createElement("label");
-        toggle.innerHTML = '<input id="sf-warning-banner" type="checkbox" style="width:auto;margin-right:6px;padding:0"> 딴짓 중 5분 간격 반복 알림 표시';
+        toggle.innerHTML = '<input id="sf-warning-banner" type="checkbox" style="width:auto;margin-right:6px;padding:0"> 딴짓 중 30초 간격 반복 알림 표시';
         toggle.querySelector("input").checked = draftWarningBannerEnabled;
         body().querySelector('[data-view="sites"]').insertBefore(toggle, body().querySelector(".error"));
       }
@@ -734,7 +734,7 @@
     if (!visuals.valid()) return;
     if (next?.wizard && next.welcomeEntryId && next.welcomeEntryId !== lastWelcomeEntryId) {
       lastWelcomeEntryId = next.welcomeEntryId;
-      screen = "main"; wizardStep = "welcome"; draftGoal = ""; draftKeywords = []; suggestedGoal = ""; draftSitesInitialized = false;
+      screen = "main"; wizardStep = "welcome"; draftGoal = ""; draftKeywords = []; keywordPage = 0; suggestedGoal = ""; suggesting = false; draftSites = []; draftSitesInitialized = false;
     }
     state = next;
     if (!host?.isConnected) mount();
@@ -766,7 +766,7 @@
     }
     launcher.hidden = !collapsed;
     launcher.dataset.mode = state.session?.mode || "";
-    launcher.dataset.catTone = state.session?.mode === "unrelated" && state.session.catState === "home" && state.session.roundMs >= 60000 ? "sad" : "normal";
+    launcher.dataset.catTone = state.session?.mode === "unrelated" && state.session.catState === "home" && state.session.roundMs >= 30000 ? "sad" : "normal";
     const miniCat = launcher.querySelector('.launcher-cat');
     miniCat.style.backgroundImage = `url("${designUrl(state.session?.mode === "unrelated" ? "angryCat_ver2.png" : "cat main.png")}")`;
     miniCat.style.visibility = state.running && state.session.mode === "unrelated" && state.session.catState !== "home" ? "hidden" : "visible";
@@ -968,5 +968,5 @@
     } catch { /* extension reloaded */ }
     finally { sending = false; }
   }
-  heartbeatTimer = setInterval(() => { if (state?.running || state?.completion) void beat(); }, 1000);
+  heartbeatTimer = setInterval(() => { if (state?.running || state?.completion || state?.wizard) void beat(); }, 1000);
 })();

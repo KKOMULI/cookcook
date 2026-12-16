@@ -134,3 +134,7 @@ cookcook/
 ```
 
 목표와 기록은 Chrome의 `chrome.storage.local`에 저장됩니다. 백엔드는 키워드 추출과 페이지 관련성 분류만 담당하며 기록을 별도 데이터베이스에 저장하지 않습니다.
+
+## 과제전 배포
+
+전시장 PC 내부에서 Docker 서버를 시작·종료하고 바로 체험하는 절차는 [과제전 배포 안내](docs/exhibition-release.md)를 참고하세요.
