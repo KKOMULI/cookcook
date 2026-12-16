@@ -8,8 +8,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     MKL_NUM_THREADS=1
 WORKDIR /app
 COPY pyproject.toml ./
+RUN python -c "import subprocess,sys,tomllib; deps=tomllib.load(open('pyproject.toml','rb'))['project']['dependencies']; subprocess.check_call([sys.executable,'-m','pip','install','--no-cache-dir',*deps])"
 COPY src ./src
-RUN python -m pip install --no-cache-dir .
 COPY vectors ./vectors
 RUN useradd --create-home appuser
 USER appuser

@@ -1,25 +1,15 @@
-name: Package exhibition extension
-
+name: Package local exhibition extension
 on:
   workflow_dispatch:
-    inputs:
-      api_base:
-        description: Public HTTPS analysis server origin (no trailing path)
-        required: true
-        type: string
-
 permissions:
   contents: read
-
 jobs:
   package:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - name: Build visitor package
-        env:
-          API_BASE: ${{ inputs.api_base }}
-        run: python3 scripts/package-extension.py --api-base "$API_BASE"
+      - name: Build local exhibition package
+        run: python3 scripts/package-extension.py
       - name: Check packaged JavaScript syntax
         run: |
           mkdir -p /tmp/cookcook-package
@@ -29,8 +19,7 @@ jobs:
           done
       - uses: actions/upload-artifact@v4
         with:
-          name: cookcook-exhibition
+          name: cookcook-local-exhibition
           path: dist/*
           if-no-files-found: error
           retention-days: 30
-

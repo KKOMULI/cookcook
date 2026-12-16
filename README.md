@@ -137,4 +137,4 @@ cookcook/
 
 ## 과제전 배포
 
-전시장 PC에서 무료 서버를 시작·종료하고 관람객용 다운로드 링크를 만드는 절차는 [과제전 배포 안내](docs/exhibition-release.md)를 참고하세요.
+전시장 PC 내부에서 Docker 서버를 시작·종료하고 바로 체험하는 절차는 [과제전 배포 안내](docs/exhibition-release.md)를 참고하세요.

@@ -15,6 +15,7 @@ __pycache__/
 /scripts/*
 !/scripts/package-extension.py
 !/scripts/verify-exhibition-idle.mjs
+!/scripts/verify-local-package.py
 /backend/tests/
 /backend/README.md
 /assets/
@@ -33,3 +34,6 @@ Thumbs.db
 
 # Generated exhibition packages.
 /dist/
+
+# Optional prebuilt exhibition image.
+/cookcook-server-image.tar
